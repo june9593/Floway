@@ -39,6 +39,11 @@ const copilotRawToProviderModel = (model: CopilotRawModel): Omit<ProviderModel, 
   if (model.capabilities?.limits?.max_output_tokens !== undefined) limits.max_output_tokens = model.capabilities.limits.max_output_tokens;
   if (model.capabilities?.limits?.max_context_window_tokens !== undefined) limits.max_context_window_tokens = model.capabilities.limits.max_context_window_tokens;
   if (model.capabilities?.limits?.max_prompt_tokens !== undefined) limits.max_prompt_tokens = model.capabilities.limits.max_prompt_tokens;
+  // Copilot can advertise the full Astra window as its prompt limit.
+  // https://developers.openai.com/api/docs/models/gpt-6.2-astra
+  if (model.id === 'gpt-6.2-astra' && limits.max_prompt_tokens !== undefined) {
+    limits.max_prompt_tokens = Math.min(limits.max_prompt_tokens, 922_000);
+  }
 
   const partial: Omit<ProviderModel, 'kind' | 'endpoints' | 'providerData' | 'enabledFlags' | 'flagOverrides'> = {
     id: model.id,

@@ -363,6 +363,55 @@ test('/models returns the same superset payload as /v1/models', async () => {
   );
 });
 
+test('Copilot Astra model discovery distinguishes its input budget from its full context window', async () => {
+  const { apiKey } = await setupAppTest();
+  const headers = { 'x-api-key': apiKey.key };
+  await withMockedFetch(
+    request => {
+      const url = new URL(request.url);
+      if (url.hostname === 'update.code.visualstudio.com') return jsonResponse(['1.110.1']);
+      if (url.pathname === '/copilot_internal/v2/token') {
+        return jsonResponse({
+          token: 'copilot-access-token',
+          expires_at: 4102444800,
+          refresh_in: 3600,
+          endpoints: { api: 'https://api.individual.githubcopilot.com' },
+        });
+      }
+      if (url.pathname === '/models' && url.hostname === 'api.individual.githubcopilot.com') {
+        return jsonResponse(copilotModels([{
+          id: 'gpt-6.2-astra',
+          supported_endpoints: ['/responses'],
+          maxContextWindowTokens: 1_050_000,
+          maxPromptTokens: 1_050_000,
+          maxOutputTokens: 128_000,
+        }]));
+      }
+      if (url.hostname === 'raw.githubusercontent.com') return new Response(null, { status: 404 });
+      throw new Error(`Unhandled fetch ${request.url}`);
+    },
+    async () => {
+      const publicResponse = await requestAppWithWarmModels('/v1/models', { headers });
+      expect(publicResponse.status).toBe(200);
+      const publicList = await publicResponse.json() as { data: Array<{ id: string }> };
+      expect(publicList.data.find(model => model.id === 'gpt-6.2-astra')).toMatchObject({
+        limits: { max_context_window_tokens: 1_050_000, max_prompt_tokens: 922_000, max_output_tokens: 128_000 },
+        info: { meta: { models_dev: { limit: { context: 1_050_000, input: 922_000, output: 128_000 } } } },
+      });
+
+      const codexResponse = await requestAppWithWarmModels('/azure-api.codex/models', {
+        headers: { ...headers, 'user-agent': 'codex_cli_rs/0.169.0' },
+      });
+      expect(codexResponse.status).toBe(200);
+      const codexList = await codexResponse.json() as { models: Array<{ slug: string }> };
+      expect(codexList.models.find(model => model.slug === 'gpt-6.2-astra')).toMatchObject({
+        context_window: 922_000,
+        max_context_window: 922_000,
+      });
+    },
+  );
+});
+
 test('public model lists restate each row in a models.dev info envelope without changing the row', async () => {
   const { apiKey, repo } = await setupAppTest();
   await repo.upstreams.deleteAll();
