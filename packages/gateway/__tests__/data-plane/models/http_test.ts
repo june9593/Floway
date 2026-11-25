@@ -363,7 +363,11 @@ test('/models returns the same superset payload as /v1/models', async () => {
   );
 });
 
-test('Copilot Astra model discovery distinguishes its input budget from its full context window', async () => {
+test.each([
+  { id: 'gpt-6.2-astra', reportedInput: 1_050_000, inputBudget: 922_000 },
+  { id: 'gpt-6.2-sol', reportedInput: 1_050_000, inputBudget: 922_000 },
+  { id: 'gpt-6.2-sol', reportedInput: 900_000, inputBudget: 900_000 },
+])('Copilot $id discovery keeps its $inputBudget input budget distinct from its full window', async ({ id, reportedInput, inputBudget }) => {
   const { apiKey } = await setupAppTest();
   const headers = { 'x-api-key': apiKey.key };
   await withMockedFetch(
@@ -380,10 +384,10 @@ test('Copilot Astra model discovery distinguishes its input budget from its full
       }
       if (url.pathname === '/models' && url.hostname === 'api.individual.githubcopilot.com') {
         return jsonResponse(copilotModels([{
-          id: 'gpt-6.2-astra',
+          id,
           supported_endpoints: ['/responses'],
           maxContextWindowTokens: 1_050_000,
-          maxPromptTokens: 1_050_000,
+          maxPromptTokens: reportedInput,
           maxOutputTokens: 128_000,
         }]));
       }
@@ -394,9 +398,9 @@ test('Copilot Astra model discovery distinguishes its input budget from its full
       const publicResponse = await requestAppWithWarmModels('/v1/models', { headers });
       expect(publicResponse.status).toBe(200);
       const publicList = await publicResponse.json() as { data: Array<{ id: string }> };
-      expect(publicList.data.find(model => model.id === 'gpt-6.2-astra')).toMatchObject({
-        limits: { max_context_window_tokens: 1_050_000, max_prompt_tokens: 922_000, max_output_tokens: 128_000 },
-        info: { meta: { models_dev: { limit: { context: 1_050_000, input: 922_000, output: 128_000 } } } },
+      expect(publicList.data.find(model => model.id === id)).toMatchObject({
+        limits: { max_context_window_tokens: 1_050_000, max_prompt_tokens: inputBudget, max_output_tokens: 128_000 },
+        info: { meta: { models_dev: { limit: { context: 1_050_000, input: inputBudget, output: 128_000 } } } },
       });
 
       const codexResponse = await requestAppWithWarmModels('/azure-api.codex/models', {
@@ -404,9 +408,9 @@ test('Copilot Astra model discovery distinguishes its input budget from its full
       });
       expect(codexResponse.status).toBe(200);
       const codexList = await codexResponse.json() as { models: Array<{ slug: string }> };
-      expect(codexList.models.find(model => model.slug === 'gpt-6.2-astra')).toMatchObject({
-        context_window: 922_000,
-        max_context_window: 922_000,
+      expect(codexList.models.find(model => model.slug === id)).toMatchObject({
+        context_window: inputBudget,
+        max_context_window: inputBudget,
       });
     },
   );
