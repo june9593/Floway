@@ -1,3 +1,4 @@
+import { checkWebSearchKeyRateLimit } from './rate-limit.ts';
 import type { WebSearchFetchPageRequest, WebSearchFetchPageResult, WebSearchBackend, WebSearchBackendName } from './types.ts';
 import { recordWebSearchUsage } from './usage.ts';
 
@@ -7,6 +8,18 @@ export const fetchPageAndRecordUsage = async (args: {
   keyId: string;
   request: WebSearchFetchPageRequest;
 }): Promise<WebSearchFetchPageResult> => {
+  const limit = await checkWebSearchKeyRateLimit({
+    keyId: args.keyId,
+    requests: args.request.urls.length,
+  });
+  if (!limit.allowed) {
+    return {
+      type: 'error',
+      errorCode: limit.errorCode,
+      message: limit.message,
+    };
+  }
+
   try {
     return await args.backend.fetchPage(args.request);
   } finally {
