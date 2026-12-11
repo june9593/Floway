@@ -1,3 +1,4 @@
+import { toModelsDevInfo } from './models-dev-info.ts';
 import type { ModelAliasesRepo, User } from '../../repo/types.ts';
 import { listedRealModels, loadAddressableSurfaces, type AddressableIdEntry } from '../shared/listing/addressable.ts';
 import { mergeAliasesIntoModels } from '../shared/listing/alias.ts';
@@ -78,7 +79,10 @@ export const loadModels = async (
     aliases,
     narrowTargets: true,
   });
-  const data = merged.map(toPublicModel);
+  const data = merged.map(model => {
+    const row = toPublicModel(model);
+    return { ...row, info: toModelsDevInfo(row) };
+  });
   return {
     object: 'list',
     has_more: false,

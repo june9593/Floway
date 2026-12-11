@@ -1,4 +1,4 @@
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import type { OmpModel } from '../../../src/data-plane/models/omp-catalog.ts';
 import { saveUpstreamForTest } from '../../repo/upstreams.ts';
@@ -513,6 +513,95 @@ test('the TypeSafe SDK user agent receives the { models } catalog its parsers re
       // epoch sentinel rather than omitting the key.
       assertEquals(body.models[0].description, 'jev-1.13');
       assertEquals(body.models[0].release_date, '1970-01-01');
+    },
+  );
+});
+
+test('public model lists restate each row in a models.dev info envelope without changing the row', async () => {
+  const { apiKey, repo } = await setupAppTest();
+  await repo.upstreams.deleteAll();
+  await saveUpstreamForTest(repo.upstreams, buildCustomUpstreamRecord({
+    config: {
+      baseUrl: 'https://custom.example.com',
+      ingressHeadersRules: [],
+      apiKey: 'sk-custom',
+      endpoints: {},
+      modelsFetch: { enabled: false, authStyle: 'bearer' },
+    },
+  }), {
+    manualModels: [
+      {
+        upstreamModelId: 'gpt-sample',
+        publicModelId: 'gpt-sample',
+        display_name: 'GPT Sample',
+        kind: 'chat',
+        endpoints: { openaiResponses: {} },
+        limits: { max_context_window_tokens: 1_050_000, max_prompt_tokens: 922_000, max_output_tokens: 128_000 },
+        chat: {
+          modalities: { input: ['text', 'image'], output: ['text'] },
+          reasoning: { effort: { supported: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], default: 'medium' } },
+        },
+      },
+      {
+        upstreamModelId: 'claude-sample',
+        publicModelId: 'claude-sample',
+        display_name: 'Claude Sample',
+        kind: 'chat',
+        endpoints: { anthropicMessages: {} },
+        limits: { max_context_window_tokens: 1_000_000 },
+      },
+    ],
+  });
+
+  await withMockedFetch(
+    request => { throw new Error(`Unhandled fetch ${request.url}`); },
+    async () => {
+      const response = await requestAppWithWarmModels('/v1/models', { headers: { 'x-api-key': apiKey.key } });
+      assertEquals(response.status, 200);
+      const body = await response.json() as { data: Array<{ id: string }> };
+      expect(body.data.find(model => model.id === 'gpt-sample')).toEqual({
+        id: 'gpt-sample',
+        object: 'model',
+        type: 'model',
+        display_name: 'GPT Sample',
+        limits: { max_context_window_tokens: 1_050_000, max_prompt_tokens: 922_000, max_output_tokens: 128_000 },
+        kind: 'chat',
+        endpoints: { openaiResponses: {} },
+        opaqueBlobCompatibilityScope: { bindToUpstream: true },
+        chat: {
+          modalities: { input: ['text', 'image'], output: ['text'] },
+          reasoning: { effort: { supported: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], default: 'medium' } },
+          image_detail_original: false,
+        },
+        info: {
+          meta: {
+            capabilities: { vision: true, vision_source: 'upstream' },
+            models_dev: {
+              name: 'GPT Sample',
+              limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+              modalities: { input: ['text', 'image'], output: ['text'] },
+              reasoning: true,
+              reasoning_options: [{ type: 'effort', values: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] }],
+            },
+          },
+        },
+      });
+      expect(body.data.find(model => model.id === 'claude-sample')).toEqual({
+        id: 'claude-sample',
+        object: 'model',
+        type: 'model',
+        display_name: 'Claude Sample',
+        limits: { max_context_window_tokens: 1_000_000 },
+        kind: 'chat',
+        endpoints: { anthropicMessages: {} },
+        opaqueBlobCompatibilityScope: { bindToUpstream: true },
+        chat: { image_detail_original: false },
+        info: { meta: { models_dev: { name: 'Claude Sample', limit: { context: 1_000_000 } } } },
+      });
+
+      const codexPathResponse = await requestAppWithWarmModels('/azure-api.codex/models', { headers: { 'x-api-key': apiKey.key } });
+      assertEquals(codexPathResponse.status, 200);
+      assertEquals(await codexPathResponse.json(), body);
     },
   );
 });
