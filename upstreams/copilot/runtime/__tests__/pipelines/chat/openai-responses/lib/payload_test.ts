@@ -4,6 +4,7 @@ import {
   compressResponsesInlineImages,
   stripImageGenerationFromPayload,
   stripServiceTier,
+  stripUnsupportedSampling,
 } from '../../../../../src/pipelines/chat/openai-responses/lib/payload.ts';
 import type { ImageProcessor } from '@floway-dev/platform';
 import type { TextValue } from '@floway-dev/protocols/common';
@@ -93,6 +94,23 @@ test('stripServiceTier removes service_tier unconditionally', () => {
   const payload: CanonicalOpenAIResponsesPayload = { input: [], service_tier: 'priority' };
   const stripped = stripServiceTier(payload);
   assertEquals('service_tier' in stripped, false);
+});
+
+test.each(['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'])('strips unsupported sampling with active reasoning on %s', modelId => {
+  const payload: CanonicalOpenAIResponsesPayload = { input: [], temperature: 0, top_p: 1, reasoning: { effort: 'xhigh' } };
+  const stripped = stripUnsupportedSampling(payload, modelId);
+  assertEquals('temperature' in stripped, false);
+  assertEquals('top_p' in stripped, false);
+  assertEquals(payload.temperature, 0);
+});
+
+test('preserves disabled-reasoning sampling, default temperature and unrelated models', () => {
+  const payload: CanonicalOpenAIResponsesPayload = { input: [], temperature: 0, top_p: 1, reasoning: { effort: 'none' } };
+  assertEquals(stripUnsupportedSampling(payload, 'gpt-5.6-sol'), payload);
+  assertEquals(stripUnsupportedSampling({ ...payload, reasoning: { effort: 'xhigh' } }, 'gpt-other').top_p, 1);
+  const stripped = stripUnsupportedSampling({ ...payload, temperature: 1, reasoning: { effort: 'xhigh' } }, 'gpt-5.6-sol');
+  assertEquals(stripped.temperature, 1);
+  assertEquals('top_p' in stripped, false);
 });
 
 test('stripImageGenerationFromPayload strips image_generation tools and adjusts tool_choice safely', () => {

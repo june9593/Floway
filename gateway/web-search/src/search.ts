@@ -1,3 +1,4 @@
+import { checkWebSearchKeyRateLimit } from './rate-limit.ts';
 import type { WebSearchBackend, WebSearchBackendName, WebSearchBackendRequest, WebSearchBackendResult } from './types.ts';
 import { recordWebSearchUsage } from './usage.ts';
 import type { Repo } from '@floway-dev/gateway-repo';
@@ -9,6 +10,12 @@ export const runWebSearchAndRecordUsage = async (opts: {
   request: WebSearchBackendRequest;
   repo?: Repo;
 }): Promise<WebSearchBackendResult> => {
+  const limit = await checkWebSearchKeyRateLimit({
+    keyId: opts.keyId,
+    ...(opts.repo !== undefined ? { repo: opts.repo } : {}),
+  });
+  if (!limit.allowed) return { type: 'error', errorCode: limit.errorCode, message: limit.message };
+
   try {
     return await opts.backend.search(opts.request);
   } finally {

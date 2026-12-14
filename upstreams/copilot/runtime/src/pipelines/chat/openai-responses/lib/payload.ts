@@ -130,6 +130,24 @@ export const stripServiceTier = <TText extends TextValue = string>(
   return rest;
 };
 
+// Direct probes on 2026-09-03 found these models reject top_p and non-default
+// temperature while reasoning is active; their catalog has no sampling flag.
+// https://developers.openai.com/api/docs/guides/latest-model
+// https://github.com/caozhiyuan/copilot-api/blob/b16e01909e747b5ad49ce38137a6c1453e0052a6/src/routes/responses/handler.ts
+// https://github.com/BerriAI/litellm/blob/ed9d29a9b45d433db0c629bee9550f35980f00cb/litellm/llms/openai/responses/transformation.py
+const COPILOT_GPT_5_6_MODELS = new Set(['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna']);
+
+export const stripUnsupportedSampling = <TText extends TextValue = string>(
+  payload: CanonicalOpenAIResponsesPayload<TText>,
+  modelId: string,
+): CanonicalOpenAIResponsesPayload<TText> => {
+  if (!COPILOT_GPT_5_6_MODELS.has(modelId) || payload.reasoning?.effort === 'none') return payload;
+  const stripped = { ...payload };
+  if (stripped.temperature !== 1) delete stripped.temperature;
+  delete stripped.top_p;
+  return stripped;
+};
+
 // Copilot rejects public `image_generation` tools on `/responses`.
 // https://developers.openai.com/api/docs/guides/tools-image-generation
 // https://github.com/caozhiyuan/copilot-api/blob/5d37d5b1ac6566c935a5c26d046396ee5fa423cc/src/routes/responses/handler.ts#L187-L204

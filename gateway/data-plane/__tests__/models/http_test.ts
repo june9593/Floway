@@ -3,7 +3,7 @@ import { test } from 'vitest';
 import type { OmpModel } from '../../src/models/omp-catalog.ts';
 import { buildMockUpstreamRecord, mockModelsResponse, requestAppWithWarmModels, setupAppTest } from '../test-utils/app.ts';
 import { saveUpstreamForTest } from '@floway-dev/gateway-repo/testing';
-import type { ModelKind } from '@floway-dev/protocols/common';
+import type { ModelKind, PublicModelInfo } from '@floway-dev/protocols/common';
 import { jsonResponse, withMockedFetch, assertEquals } from '@floway-dev/test-utils';
 
 test('/v1/models returns merged model list from multiple upstreams', async () => {
@@ -57,6 +57,7 @@ test('/v1/models returns merged model list from multiple upstreams', async () =>
           display_name?: string;
           kind?: ModelKind;
           limits?: Record<string, number>;
+          info?: PublicModelInfo;
         }>;
       };
       assertEquals(body.object, 'list');
@@ -65,6 +66,7 @@ test('/v1/models returns merged model list from multiple upstreams', async () =>
       assertEquals(ids.includes('claude-sonnet-4'), true);
       assertEquals(ids.includes('gpt-4o'), true);
       assertEquals(ids.includes('gpt-4o-mini'), true);
+      assertEquals(body.data.every(model => model.info?.meta.models_dev.name === model.display_name), true);
 
       const claude = body.data.find(m => m.id === 'claude-sonnet-4')!;
       // Superset DTO: OpenAI's object + Anthropic's type + Anthropic's display_name
@@ -80,6 +82,11 @@ test('/v1/models returns merged model list from multiple upstreams', async () =>
       });
       assertEquals(anthropicResponse.status, 200);
       assertEquals(await anthropicResponse.json(), body);
+      const codexResponse = await requestAppWithWarmModels('/azure-api.codex/models', {
+        headers: { 'x-api-key': apiKey.key },
+      });
+      assertEquals(codexResponse.status, 200);
+      assertEquals(await codexResponse.json(), body);
     },
   );
 });

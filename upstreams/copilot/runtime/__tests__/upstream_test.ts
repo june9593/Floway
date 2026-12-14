@@ -340,7 +340,7 @@ test('Copilot plugin runs OpenAI Responses prep on compact and sends x-initiator
       if (pre) return pre;
       const url = new URL(request.url);
       if (url.pathname === '/models') {
-        return jsonResponse(copilotModels([{ id: 'gpt-resp', supported_endpoints: ['/responses'] }]));
+        return jsonResponse(copilotModels([{ id: 'gpt-5.6-sol', supported_endpoints: ['/responses'] }]));
       }
       if (url.pathname === '/responses') {
         openaiResponsesBody = (await request.json()) as Record<string, unknown>;
@@ -349,7 +349,7 @@ test('Copilot plugin runs OpenAI Responses prep on compact and sends x-initiator
         return jsonResponse({
           id: 'resp_test',
           object: 'response',
-          model: 'gpt-resp',
+          model: 'gpt-5.6-sol',
           status: 'completed',
           output: [{ type: 'compaction', id: 'cmp_raw', encrypted_content: 'compacted state' }],
           incomplete_details: null,
@@ -385,6 +385,8 @@ test('Copilot plugin runs OpenAI Responses prep on compact and sends x-initiator
             },
           ],
           service_tier: 'priority',
+          temperature: 0,
+          top_p: 1,
         },
       });
 
@@ -398,6 +400,8 @@ test('Copilot plugin runs OpenAI Responses prep on compact and sends x-initiator
   if (!openaiResponsesBody) throw new Error('expected /responses to be hit');
   assertEquals('store' in openaiResponsesBody, false);
   assertEquals('service_tier' in openaiResponsesBody, false);
+  assertEquals('temperature' in openaiResponsesBody, false);
+  assertEquals('top_p' in openaiResponsesBody, false);
   const wireInput = openaiResponsesBody.input as Array<{ type: string; tools?: Array<{ description?: string }> }>;
   assertEquals(wireInput[0]?.type, 'additional_tools');
   assertEquals(wireInput[0]?.tools?.[0]?.description, 'Tools in the functions namespace.');

@@ -5,6 +5,7 @@ import {
   type AddressableIdEntry,
 } from './listing/addressable.ts';
 import { mergeAliasesIntoModels } from './listing/alias.ts';
+import { toModelsDevInfo } from './models-dev-info.ts';
 import type { InternalModel } from './upstreams/catalog.ts';
 import type { ModelAliasesRepo, Repo, User } from '@floway-dev/gateway-repo';
 import type { PublicModel, PublicModelsResponse } from '@floway-dev/protocols/common';
@@ -86,7 +87,10 @@ export const loadModels = async (
     aliases,
     narrowTargets: true,
   });
-  const data = merged.map(toPublicModel);
+  const data = merged.map(model => {
+    const row = toPublicModel(model);
+    return { ...row, info: toModelsDevInfo(row) };
+  });
   return {
     object: 'list',
     has_more: false,

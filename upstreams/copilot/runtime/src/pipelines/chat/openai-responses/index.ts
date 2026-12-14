@@ -3,6 +3,7 @@ import {
   compressResponsesPayload,
   stripImageGenerationFromPayload,
   stripServiceTier,
+  stripUnsupportedSampling,
 } from './lib/payload.ts';
 import { copilotOpenAIResponsesGuardWhitespaceStage } from './stages/guard-whitespace.ts';
 import { copilotOpenAIResponsesItemIdMembraneStage } from './stages/item-id-membrane.ts';
@@ -79,7 +80,7 @@ export const copilotOpenAIResponsesPipeline = compose({
     createCopilotBuildHttpRequestStage('openaiResponses', ({ model, payload, action }) => {
       const wireBody = stripImageGenerationFromPayload(
         stripServiceTier(
-          fillEmptyNamespaceDescriptions(payload),
+          stripUnsupportedSampling(fillEmptyNamespaceDescriptions(payload), model.id),
         ),
       );
       const isCompact = action === 'compact';
