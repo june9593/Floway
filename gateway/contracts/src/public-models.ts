@@ -2,8 +2,6 @@ import type { AliasSelection, AliasTarget } from './aliases.ts';
 import type { ModelPricing } from '@floway-dev/pricing';
 import type {
   ChatModelInfo,
-  InputModality,
-  Modality,
   ModelEndpoints,
   ModelKind,
   ModelLimits,
@@ -32,7 +30,7 @@ export type ModelsDevReasoningOption =
 export interface ModelsDevModel {
   name: string;
   limit?: { context?: number; input?: number; output?: number };
-  modalities?: { input: InputModality[]; output: Modality[] };
+  modalities?: NonNullable<ChatModelInfo['modalities']>;
   reasoning?: true;
   reasoning_options?: ModelsDevReasoningOption[];
 }
