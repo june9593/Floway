@@ -1,7 +1,7 @@
-import { isOpenAIChatCompletionsErrorEvent, openaiChatCompletionsErrorPayloadMessage } from './errors.ts';
-import type { OpenAIChatCompletionsChoiceNonStreaming, OpenAIChatCompletionsChoiceNonStreamingEx, OpenAIChatCompletionsDelta, OpenAIChatCompletionsAssistantDeltaEx, OpenAIChatCompletionsAssistantOutputMessageEx, OpenAIChatCompletionsFinishReason, OpenAIChatCompletionsResultEx, OpenAIChatCompletionsStreamEventEx, OpenAIChatCompletionsToolCall, OpenAIChatCompletionsAudio, OpenAIChatCompletionsLogprobs } from './index.ts';
 import { isJsonObject } from '../common/json.ts';
 import { captureExtras } from '../common/reassemble-extras.ts';
+import { isOpenAIChatCompletionsErrorEvent, openaiChatCompletionsErrorPayloadMessage } from './errors.ts';
+import type { OpenAIChatCompletionsChoiceNonStreaming, OpenAIChatCompletionsChoiceNonStreamingEx, OpenAIChatCompletionsDelta, OpenAIChatCompletionsAssistantDeltaEx, OpenAIChatCompletionsAssistantOutputMessageEx, OpenAIChatCompletionsFinishReason, OpenAIChatCompletionsResultEx, OpenAIChatCompletionsStreamEventEx, OpenAIChatCompletionsToolCall, OpenAIChatCompletionsAudio, OpenAIChatCompletionsLogprobs } from './index.ts';
 
 // OpenAI-compatible relays (e.g. SenseNova) can serialize an unset streaming
 // `finish_reason` as `""` instead of `null`; official SDKs and gateways treat
@@ -203,11 +203,9 @@ export const createOpenAIChatCompletionsEventAccumulator = (): OpenAIChatComplet
       throw new Error(`Upstream OpenAI Chat Completions SSE error: ${openaiChatCompletionsErrorPayloadMessage(chunk)}`);
     }
 
-    if (!id && chunk.id) {
-      id = chunk.id;
-      model = chunk.model;
-      created = chunk.created;
-    }
+    if (!id && chunk.id) id = chunk.id;
+    if (!model && chunk.model) model = chunk.model;
+    if (!created && chunk.created) created = chunk.created;
     if (!systemFingerprint && typeof chunk.system_fingerprint === 'string' && chunk.system_fingerprint) {
       systemFingerprint = chunk.system_fingerprint;
     }

@@ -1,4 +1,25 @@
 import {
+  applyTranslationDumpStage,
+  createInboundEarlyStreamStage,
+  createResolveCandidatesStage,
+  createStampResponseIdStage,
+  defineHttpRoute,
+  encodeHttpStage,
+  gatewaySpace,
+  INBOUND_HTTP_REQUEST,
+  INBOUND_HTTP_RESPONSE,
+  runFailoverStage,
+} from '../../common/index.ts';
+import {
+  affinityCodecFor,
+  createProjectAffinityIngressStage,
+  createSerializeStreamItemsStage,
+  createUnwrapAffinityStage,
+} from '../common/index.ts';
+import { geminiGenerateContentTarget } from '../gemini-generate-content/target.ts';
+import { openaiChatCompletionsTarget } from '../openai-chat-completions/target.ts';
+import { openaiResponsesTarget } from '../openai-responses/target.ts';
+import {
   projectAnthropicMessagesAffinityIngress,
   unwrapAnthropicMessagesAffinity,
 } from './lib/affinity.ts';
@@ -19,28 +40,8 @@ import { shimAnthropicMessagesWebSearchStage } from './stages/shim-web-search.ts
 import { stampAnthropicMessagesAffinityEgressStage } from './stages/stamp-affinity-egress.ts';
 import { stripAnthropicMessagesBillingAttributionStage } from './stages/strip-billing-attribution.ts';
 import { anthropicMessagesTarget } from './target.ts';
-import {
-  createInboundEarlyStreamStage,
-  createResolveCandidatesStage,
-  defineHttpRoute,
-  encodeHttpStage,
-  gatewaySpace,
-  INBOUND_HTTP_REQUEST,
-  INBOUND_HTTP_RESPONSE,
-  runFailoverStage,
-} from '../../common/index.ts';
-import {
-  affinityCodecFor,
-  applyChatTranslationDumpStage,
-  chatTranslationSpace,
-  createProjectAffinityIngressStage,
-  createSerializeStreamItemsStage,
-  createUnwrapAffinityStage,
-} from '../common/index.ts';
-import { geminiGenerateContentTarget } from '../gemini-generate-content/target.ts';
-import { openaiChatCompletionsTarget } from '../openai-chat-completions/target.ts';
-import { openaiResponsesTarget } from '../openai-responses/target.ts';
 import { compose } from '@floway-dev/pipeline';
+import { generateAnthropicId } from '@floway-dev/protocols/anthropic-messages';
 import { protocolOpSpaces } from '@floway-dev/upstream';
 
 export { anthropicMessagesCountTokensRoute } from './count-tokens/index.ts';
@@ -48,7 +49,7 @@ export { anthropicMessagesCountTokensRoute } from './count-tokens/index.ts';
 export const anthropicMessagesRoute = defineHttpRoute(
   compose({
     name: 'gateway:anthropic-messages',
-    spaces: [gatewaySpace, protocolOpSpaces.anthropicMessages, chatTranslationSpace],
+    spaces: [gatewaySpace, protocolOpSpaces.anthropicMessages],
     request: INBOUND_HTTP_REQUEST,
     response: INBOUND_HTTP_RESPONSE,
     stages: [
@@ -59,6 +60,14 @@ export const anthropicMessagesRoute = defineHttpRoute(
         toErrorEvent: operationErrorToAnthropicMessagesErrorEvent,
       }),
       collectAnthropicMessagesStreamStage,
+      createStampResponseIdStage('anthropicMessages', {
+        generateId: () => generateAnthropicId('msg'),
+        stampEvent: (event, id) => (
+          event.type === 'message_start'
+            ? { ...event, message: { ...event.message, id } }
+            : event
+        ),
+      }),
       createResolveCandidatesStage({
         kind: 'chat',
         supports: candidate => anthropicMessagesGenerateTargetPicker.canServe(candidate.model.endpoints),
@@ -66,10 +75,10 @@ export const anthropicMessagesRoute = defineHttpRoute(
         unsupportedModelError: anthropicMessagesUnsupportedModelError('/messages'),
       }),
       createUnwrapAffinityStage('anthropicMessages', {
-        unwrap: (payload, scope) => unwrapAnthropicMessagesAffinity(payload, affinityCodecFor(scope.services)),
+        unwrap: (payload, scope) => unwrapAnthropicMessagesAffinity(payload, affinityCodecFor(scope.services.auth)),
         routingUnavailableError: anthropicMessagesRoutingUnavailableError,
       }),
-      applyChatTranslationDumpStage,
+      applyTranslationDumpStage,
       runFailoverStage,
       createProjectAffinityIngressStage('anthropicMessages', {
         project: projectAnthropicMessagesAffinityIngress,

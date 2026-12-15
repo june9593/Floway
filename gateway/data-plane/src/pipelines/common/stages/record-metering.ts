@@ -1,7 +1,7 @@
 import {
-  performanceTelemetry,
+  performanceMetricsContext,
   recordScalarMetering,
-  telemetryIdentity,
+  meteredIdentity,
   wrapMeteredStream,
   type MeteringStreamUsageContext,
   type MeteringUsageContext,
@@ -54,11 +54,13 @@ export const createRecordMeteringStage = <
   op: Op,
   options: {
     readonly name?: string;
-    readonly operation: PerformanceOperation;
+    readonly operation:
+      | PerformanceOperation
+      | ((request: PickTypedSpec<RecordMeteringBaseNeeds<Op> & ExtraNeeds>) => PerformanceOperation);
     readonly needs?: ExtraNeeds;
     readonly measureStreamingTiming?: [ProtocolStreamEvent<Op>] extends [never]
       ? never
-      : (request: PickTypedSpec<ExtraNeeds>) => boolean;
+      : (request: PickTypedSpec<RecordMeteringBaseNeeds<Op> & ExtraNeeds>) => boolean;
     readonly isFirstOutputToken?: [ProtocolStreamEvent<Op>] extends [never]
       ? never
       : (event: ProtocolStreamEvent<Op>) => boolean;
@@ -101,10 +103,14 @@ export const createRecordMeteringStage = <
       const { 'outbound.http.dialStartedAt': dialStartedAt, ...rest } = res;
       const response = rest.response;
 
-      const telemetry = performanceTelemetry(
+      const typedReq = req as unknown as PickTypedSpec<RecordMeteringBaseNeeds<Op> & ExtraNeeds>;
+      const operation = typeof options.operation === 'function'
+        ? options.operation(typedReq)
+        : options.operation;
+      const metrics = performanceMetricsContext(
         upstream,
         model,
-        options.operation,
+        operation,
         scope.services,
       );
 
@@ -113,7 +119,7 @@ export const createRecordMeteringStage = <
         const context: MeteringUsageContext<Op, HttpResponseHead | null> = {
           upstream,
           model,
-          identity: telemetryIdentity(upstream, model),
+          identity: meteredIdentity(upstream, model),
           payload,
           head: errorHead,
         };
@@ -121,7 +127,7 @@ export const createRecordMeteringStage = <
           ? usageOptions.extractFromError(response.error, context)
           : [];
         recordScalarMetering(scope, {
-          telemetry,
+          metrics,
           response,
           entries,
           finishedAt: performance.now(),
@@ -130,7 +136,7 @@ export const createRecordMeteringStage = <
       }
 
       const { head, body } = response.value;
-      const identity = telemetryIdentity(upstream, model);
+      const identity = meteredIdentity(upstream, model);
 
       if (!isStream(body)) {
         const context: MeteringUsageContext<Op> = {
@@ -149,7 +155,7 @@ export const createRecordMeteringStage = <
           ? extractFromResult(body as ProtocolScalarResponse<Op>, context)
           : [];
         recordScalarMetering(scope, {
-          telemetry,
+          metrics,
           response,
           entries,
           finishedAt: performance.now(),
@@ -167,10 +173,10 @@ export const createRecordMeteringStage = <
       };
       const stream = body as Stream<ProtocolStreamEvent<Op>, OperationStreamError>;
       const measureStreamingTiming = options.measureStreamingTiming as
-        | ((request: PickTypedSpec<ExtraNeeds>) => boolean)
+        | ((request: PickTypedSpec<RecordMeteringBaseNeeds<Op> & ExtraNeeds>) => boolean)
         | undefined;
       const recordTiming = measureStreamingTiming === undefined
-        || measureStreamingTiming(req as unknown as PickTypedSpec<ExtraNeeds>);
+        || measureStreamingTiming(typedReq);
       const isFirstOutputToken = options.isFirstOutputToken as
         | ((event: ProtocolStreamEvent<Op>) => boolean)
         | undefined;
@@ -183,7 +189,7 @@ export const createRecordMeteringStage = <
       const accumulator = createAccumulator !== undefined ? createAccumulator(streamContext) : null;
 
       const wrappedStream = wrapMeteredStream(scope, stream, {
-        telemetry,
+        metrics,
         dialStartedAt: recordTiming ? (dialStartedAt ?? null) : null,
         isFirstOutputToken: recordTiming ? isFirstOutputToken : undefined,
         isInBandError,

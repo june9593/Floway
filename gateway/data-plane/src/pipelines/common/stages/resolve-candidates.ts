@@ -10,13 +10,13 @@ import {
   type Err,
   type Result,
 } from '@floway-dev/pipeline';
-import type { ModelKind } from '@floway-dev/protocols/common';
 import type { OperationError } from '@floway-dev/upstream';
+import type { ModelKind } from '@floway-dev/upstream-shared';
 
 export const createResolveCandidatesStage = <TError>(
   options: {
     readonly name?: string;
-    readonly kind: ModelKind;
+    readonly kind: ModelKind | readonly ModelKind[];
     readonly supports?: (candidate: GatewayModelCandidate) => boolean;
     readonly missingModelError: (modelId: string) => Err<OperationError<TError>>;
     readonly unsupportedModelError: (modelId: string) => Err<OperationError<TError>>;

@@ -1,11 +1,9 @@
-import { openaiCompletionsUsageOptions } from './lib/usage.ts';
-import { encodeOpenAICompletionsResponseStage } from './stages/encode-protocol-response.ts';
-import { parseOpenAICompletionsHttpStage } from './stages/parse-http.ts';
 import {
   createDispatchUpstreamStage,
   createEarlyStreamStage,
   createRecordMeteringStage,
   createResolveCandidatesStage,
+  createStampResponseIdStage,
   defineHttpRoute,
   encodeHttpStage,
   gatewaySpace,
@@ -19,12 +17,16 @@ import {
   renderOpenAIHostError,
   openaiUnsupportedUpstreamError,
 } from '../../common/lib/openai-errors.ts';
+import { openaiCompletionsUsageOptions } from './lib/usage.ts';
+import { encodeOpenAICompletionsResponseStage } from './stages/encode-protocol-response.ts';
+import { parseOpenAICompletionsHttpStage } from './stages/parse-http.ts';
 import {
   compose,
   defineSpace,
   defineStep,
   required,
 } from '@floway-dev/pipeline';
+import { encodeHex } from '@floway-dev/protocols/common';
 import {
   isOpenAICompletionsErrorEvent,
   type OpenAICompletionsPayload,
@@ -79,6 +81,11 @@ export const openaiCompletionsRoute = defineHttpRoute(
       encodeOpenAICompletionsResponseStage,
       createEarlyStreamStage('openaiCompletions', {
         toErrorEvent: operationErrorToOpenAIErrorEvent,
+      }),
+      createStampResponseIdStage('openaiCompletions', {
+        generateId: () => `cmpl-${encodeHex(crypto.getRandomValues(new Uint8Array(16)))}`,
+        stampEvent: (event, id) => (isOpenAICompletionsErrorEvent(event) ? event : { ...event, id }),
+        stampScalar: (result, id) => ({ ...result, id }),
       }),
       createResolveCandidatesStage({
         kind: 'chat',

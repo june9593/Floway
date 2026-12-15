@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  createTestPipelineEnv,
-  makeTestApiKey,
-  makeTestUpstreamSnapshot,
-} from './test-fixtures.ts';
-import {
   affinityCodecFor,
   sidecarCodecFactoryFor,
 } from '../../../src/pipelines/chat/common/index.ts';
 import { createGatewayServices } from '../../../src/pipelines/common/services.ts';
+import {
+  createTestPipelineEnv,
+  makeTestApiKey,
+  makeTestUpstreamSnapshot,
+} from './test-fixtures.ts';
 import { createOnDemandFetcherFactory } from '@floway-dev/gateway-dial';
 import { DumpAccumulator } from '@floway-dev/gateway-dump';
 import { InMemoryRepo, saveUpstreamForTest } from '@floway-dev/gateway-repo/testing';
@@ -221,8 +221,8 @@ describe('createOnDemandFetcherFactory & GatewayServices', () => {
         expect(sub.dump).toBeNull();
         expect(sub.http.capture).toBe(services.http.capture);
         expect(sub.auth).toBe(services.auth);
-        expect(sidecarCodecFactoryFor(sub)).toBe(sidecarCodecFactoryFor(services));
-        expect(affinityCodecFor(sub)).toBe(affinityCodecFor(services));
+        expect(sidecarCodecFactoryFor(sub.auth)).toBe(sidecarCodecFactoryFor(services.auth));
+        expect(affinityCodecFor(sub.auth)).toBe(affinityCodecFor(services.auth));
         expect(services.responsesSession?.prefixHasher).toBeDefined();
         expect(sub.responsesSession?.prefixHasher).toBe(services.responsesSession?.prefixHasher);
         expect(sub.externalResourceFetcher).toBe(services.externalResourceFetcher);
@@ -288,6 +288,7 @@ describe('createOnDemandFetcherFactory & GatewayServices', () => {
           type: 'ok',
           results: [{ source: 'https://example.com', title: 'Ex', content: [{ type: 'text', text: 'hello' }] }],
         }),
+        searchImages: async () => ({ type: 'ok', images: [] }),
         fetchPage: async () => ({ type: 'ok', pages: [], failures: [] }),
       },
       backendName: 'tavily',

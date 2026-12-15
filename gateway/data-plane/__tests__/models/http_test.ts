@@ -2,9 +2,10 @@ import { test } from 'vitest';
 
 import type { OmpModel } from '../../src/models/omp-catalog.ts';
 import { buildMockUpstreamRecord, mockModelsResponse, requestAppWithWarmModels, setupAppTest } from '../test-utils/app.ts';
+import type { PublicModelInfo } from '@floway-dev/gateway-contracts';
 import { saveUpstreamForTest } from '@floway-dev/gateway-repo/testing';
-import type { ModelKind, PublicModelInfo } from '@floway-dev/protocols/common';
 import { jsonResponse, withMockedFetch, assertEquals } from '@floway-dev/test-utils';
+import type { ModelKind } from '@floway-dev/upstream-shared';
 
 test('/v1/models returns merged model list from multiple upstreams', async () => {
   const { repo, apiKey } = await setupAppTest();

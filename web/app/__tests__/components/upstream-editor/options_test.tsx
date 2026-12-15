@@ -36,6 +36,8 @@ const BASE_DEFAULTS: UpstreamOptionDefaults = {
   openaiResponsesStore: 'force-false',
   anthropicMessagesWebSearch: 'shim',
   anthropicMessagesStripBillingAttribution: true,
+  geminiGenerateContentWebSearch: 'shim',
+  geminiGenerateContentUrlContext: 'shim',
 };
 
 function StatefulOptionsEditor({
@@ -67,7 +69,7 @@ function StatefulOptionsEditor({
 }
 
 describe('UpstreamOptionsEditor', () => {
-  it('renders all 5 section headings and all 20 option controls with icons and default inherited labels', () => {
+  it('renders all section headings and option controls with icons and default inherited labels', () => {
     const { container } = renderInApp(<StatefulOptionsEditor />);
 
     for (const groupId of UPSTREAM_OPTION_GROUPS) {
@@ -80,7 +82,7 @@ describe('UpstreamOptionsEditor', () => {
     expect(screen.getAllByRole('combobox')).toHaveLength(UPSTREAM_OPTION_IDS.length);
     expect(container.querySelectorAll('[data-settings-card-icon] svg')).toHaveLength(UPSTREAM_OPTION_IDS.length);
 
-    const dialectControl = screen.getByRole('combobox', { name: 'General: Vendor wire dialect' });
+    const dialectControl = screen.getByRole('combobox', { name: 'General: Vendor API dialect' });
     expect(dialectControl.textContent).toContain('Standard OpenAI (Default)');
 
     const billingControl = screen.getByRole('combobox', {
@@ -98,7 +100,7 @@ describe('UpstreamOptionsEditor', () => {
       />,
     );
 
-    const dialectControl = screen.getByRole('combobox', { name: 'General: Vendor wire dialect' });
+    const dialectControl = screen.getByRole('combobox', { name: 'General: Vendor API dialect' });
     expect(dialectControl.textContent).toContain('DeepSeek (Upstream)');
 
     const cacheKeyControl = screen.getByRole('combobox', { name: 'General: Remove prompt cache key' });
@@ -124,11 +126,11 @@ describe('UpstreamOptionsEditor', () => {
     const onChangeSpy = vi.fn();
     renderInApp(<StatefulOptionsEditor onChangeSpy={onChangeSpy} readOnly />);
 
-    const infoButton = screen.getByRole('button', { name: 'Details for Vendor wire dialect' });
+    const infoButton = screen.getByRole('button', { name: 'Details for Vendor API dialect' });
     fireEvent.click(infoButton);
     expect(screen.getByText(/422 extra_forbidden/)).toBeTruthy();
 
-    const dialectControl = screen.getByRole('combobox', { name: 'General: Vendor wire dialect' });
+    const dialectControl = screen.getByRole('combobox', { name: 'General: Vendor API dialect' });
     expect(dialectControl.getAttribute('aria-readonly')).toBe('true');
     fireEvent.click(dialectControl);
     expect(screen.queryByRole('option', { name: 'Mistral' })).toBeNull();

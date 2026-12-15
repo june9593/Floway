@@ -1,6 +1,6 @@
+import { isJsonObject } from '../common/json.ts';
 import type { OpenAICompletionsChoice, OpenAICompletionsResult, OpenAICompletionsStreamEventEx, OpenAICompletionsUsage } from './index.ts';
 import { isOpenAICompletionsErrorEvent, openaiCompletionsErrorPayloadMessage } from './stream.ts';
-import { isJsonObject } from '../common/json.ts';
 
 // Fold a /v1/completions streaming chunk sequence back into the
 // single-shot envelope used by the dashboard's dump renderer. The
@@ -49,11 +49,9 @@ export const reassembleOpenAICompletionsEvents = async (chunks: AsyncIterable<Op
     if (isOpenAICompletionsErrorEvent(chunk)) {
       throw new Error(`Upstream OpenAI Completions SSE error: ${openaiCompletionsErrorPayloadMessage(chunk)}`);
     }
-    if (!id && chunk.id) {
-      id = chunk.id;
-      model = chunk.model;
-      created = chunk.created;
-    }
+    if (!id && chunk.id) id = chunk.id;
+    if (!model && chunk.model) model = chunk.model;
+    if (!created && chunk.created) created = chunk.created;
     if (systemFingerprint === undefined && chunk.system_fingerprint !== undefined) {
       systemFingerprint = chunk.system_fingerprint;
     }

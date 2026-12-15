@@ -8,8 +8,7 @@ import { initDumpBroker, initDumpStore } from '@floway-dev/gateway-dump';
 import { installDumpStubs } from '@floway-dev/gateway-dump/testing';
 import { createOpenAIResponsesContentHasher } from '@floway-dev/gateway-repo';
 import { initBackgroundSchedulerResolver } from '@floway-dev/gateway-runtime';
-import { FakeTime, trackBackground } from '@floway-dev/gateway-runtime/testing';
-import { installWorkerWebSocketRuntime, type TestWorkerWebSocket } from '@floway-dev/gateway-runtime/testing';
+import { FakeTime, trackBackground, installWorkerWebSocketRuntime, type TestWorkerWebSocket } from '@floway-dev/gateway-runtime/testing';
 import { assert, assertEquals, assertExists, assertStringIncludes, jsonResponse, withMockedFetch } from '@floway-dev/test-utils';
 
 const waitForMessages = async (
@@ -734,7 +733,7 @@ test('OpenAI Responses WebSocket store:false keeps session snapshots without dur
       assertEquals(await repo.openaiResponsesItems.lookupMany(apiKey.id, [firstOutput.item.id], 0), []);
       const contentHasher = createOpenAIResponsesContentHasher(apiKey.serverSecret);
       assertEquals(
-        await repo.openaiResponsesItems.lookupManyByItemHash(apiKey.id, [contentHasher.hashJson({ type: 'message', role: 'user', content: 'first question' })], 0),
+        await repo.openaiResponsesItems.lookupManyByItemHash(apiKey.id, [contentHasher.hashValue({ type: 'message', role: 'user', content: 'first question' })], 0),
         [],
       );
 

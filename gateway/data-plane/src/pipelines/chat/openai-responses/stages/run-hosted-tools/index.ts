@@ -1,7 +1,5 @@
 import { jsonrepair } from 'jsonrepair';
 
-import { imageGenerationHostedTool } from './image-generation.ts';
-import { webSearchHostedTool } from './web-search.ts';
 import { internalDebugErrorFields, toInternalDebugError } from '../../../../../shared/internal-error.ts';
 import {
   isAbortedOperationStreamError,
@@ -14,6 +12,8 @@ import {
   openaiResponsesStreamErrorMessage,
 } from '../../lib/errors.ts';
 import { sumOpenAIResponsesUsage, type OpenAIResponsesUsage } from '../../lib/usage.ts';
+import { imageGenerationHostedTool } from './image-generation.ts';
+import { webSearchHostedTool } from './web-search.ts';
 import {
   createStream,
   defineStep,
@@ -1296,7 +1296,7 @@ const prepareHostedToolsRequest = async (
   }
 
   const canonicalInput = workingPayload.input;
-  const replayCodec = sidecarCodecFactoryFor(scope.services).codecFor(SidecarDomain.OpenAIResponsesHostedToolCall);
+  const replayCodec = sidecarCodecFactoryFor(scope.services.auth).codecFor(SidecarDomain.OpenAIResponsesHostedToolCall);
   const expandedInput = await expandServerToolHistory(canonicalInput, active, replayCodec);
   return {
     kind: 'active',

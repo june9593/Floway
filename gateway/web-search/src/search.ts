@@ -1,15 +1,26 @@
 import { checkWebSearchKeyRateLimit } from './rate-limit.ts';
-import type { WebSearchBackend, WebSearchBackendName, WebSearchBackendRequest, WebSearchBackendResult } from './types.ts';
+import type {
+  WebSearchBackend,
+  WebSearchBackendName,
+  WebSearchBackendRequest,
+  WebSearchBackendResult,
+  WebSearchImageBackendResult,
+} from './types.ts';
 import { recordWebSearchUsage } from './usage.ts';
 import type { Repo } from '@floway-dev/gateway-repo';
 
-export const runWebSearchAndRecordUsage = async (opts: {
+interface RecordableSearchOptions {
   backend: WebSearchBackend;
   backendName: WebSearchBackendName;
   keyId: string;
   request: WebSearchBackendRequest;
   repo?: Repo;
-}): Promise<WebSearchBackendResult> => {
+}
+
+const runAndRecordSearchUsage = async <TResult>(
+  opts: RecordableSearchOptions,
+  execute: () => Promise<TResult>,
+): Promise<TResult | Extract<WebSearchBackendResult, { type: 'error' }>> => {
   const limit = await checkWebSearchKeyRateLimit({
     keyId: opts.keyId,
     ...(opts.repo !== undefined ? { repo: opts.repo } : {}),
@@ -17,9 +28,9 @@ export const runWebSearchAndRecordUsage = async (opts: {
   if (!limit.allowed) return { type: 'error', errorCode: limit.errorCode, message: limit.message };
 
   try {
-    return await opts.backend.search(opts.request);
+    return await execute();
   } finally {
-    // Telemetry must never mask the backend result; log and swallow
+    // Usage recording must never mask the backend result; log and swallow
     // recording failures.
     try {
       await recordWebSearchUsage({
@@ -33,3 +44,13 @@ export const runWebSearchAndRecordUsage = async (opts: {
     }
   }
 };
+
+export const runWebSearchAndRecordUsage = (
+  opts: RecordableSearchOptions,
+): Promise<WebSearchBackendResult> =>
+  runAndRecordSearchUsage(opts, () => opts.backend.search(opts.request));
+
+export const runWebImageSearchAndRecordUsage = (
+  opts: RecordableSearchOptions,
+): Promise<WebSearchImageBackendResult> =>
+  runAndRecordSearchUsage(opts, () => opts.backend.searchImages(opts.request));

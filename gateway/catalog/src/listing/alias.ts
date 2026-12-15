@@ -34,11 +34,23 @@
 // reason both rows would have been present). The real entry is removed
 // at the `mergeAliasesIntoModels` step.
 
-import type { AddressableIdEntry } from './addressable.ts';
 import type { InternalAliasedFrom, InternalModel } from '../upstreams/catalog.ts';
+import type { AddressableIdEntry } from './addressable.ts';
+import {
+  composeAliasDisplayName,
+  modelMatchesAliasKind,
+  type AliasTarget,
+  type AnnouncedMetadata,
+} from '@floway-dev/gateway-contracts';
 import type { ModelAliasRecord } from '@floway-dev/gateway-repo';
-import { composeAliasDisplayName } from '@floway-dev/protocols/common';
-import type { AliasTarget, AnnouncedMetadata, ChatModelInfo, ModelEndpointKey, ModelEndpoints, OpaqueBlobCompatibilityScope, PublicModelLimits } from '@floway-dev/protocols/common';
+import {
+  type ChatModelInfo,
+  type ModelEndpointKey,
+  type ModelEndpoints,
+  type ModelKind,
+  type ModelLimits,
+  type OpaqueBlobCompatibilityScope,
+} from '@floway-dev/upstream-shared';
 
 // Merge N endpoint maps. Repeated keys shallow-spread prior and incoming
 // sub-capabilities (last-wins); these objects are empty today, so this is a
@@ -203,8 +215,8 @@ const intersectChat = (chats: readonly ChatModelInfo[]): ChatModelInfo | undefin
 // window is one every target can actually serve.
 const LIMIT_KEYS = ['max_context_window_tokens', 'max_prompt_tokens', 'max_output_tokens'] as const;
 
-const intersectLimits = (limitsList: readonly PublicModelLimits[]): PublicModelLimits => {
-  const result: PublicModelLimits = {};
+const intersectLimits = (limitsList: readonly ModelLimits[]): ModelLimits => {
+  const result: ModelLimits = {};
   for (const key of LIMIT_KEYS) {
     const value = intersectField(limitsList, l => l[key], values => Math.min(...values));
     if (value !== undefined) result[key] = value;
@@ -248,8 +260,13 @@ const buildAliasedFrom = (
 // the result directly or overlay it under an operator override.
 const computeAutomaticMetadata = (
   availableTargets: readonly { target: AliasTarget; real: InternalModel }[],
-): { limits: PublicModelLimits; chat: ChatModelInfo | undefined } => {
+  aliasKind: ModelKind,
+): { limits: ModelLimits; chat: ChatModelInfo | undefined } => {
+  // Image aliases announce neither token limits nor chat capabilities, even
+  // when targeting a multimodal chat model with token limits of its own.
+  if (aliasKind === 'image') return { limits: {}, chat: undefined };
   const limits = intersectLimits(availableTargets.map(({ real }) => real.limits));
+  if (aliasKind !== 'chat') return { limits, chat: undefined };
 
   const effectiveChats = availableTargets
     .map(({ target, real }) => effectiveChatForIntersection(real.chat, target))
@@ -270,9 +287,9 @@ const computeAutomaticMetadata = (
 // sub-block falls back to the computed value. (Merge is intentionally
 // NOT per-leaf — that's the contract `AnnouncedMetadata` advertises.)
 const mergeWithOverride = (
-  computed: { limits: PublicModelLimits; chat: ChatModelInfo | undefined },
+  computed: { limits: ModelLimits; chat: ChatModelInfo | undefined },
   override: AnnouncedMetadata,
-): { limits: PublicModelLimits; chat: ChatModelInfo | undefined } => ({
+): { limits: ModelLimits; chat: ChatModelInfo | undefined } => ({
   limits: override.limits ?? computed.limits,
   chat: override.chat ?? computed.chat,
 });
@@ -295,7 +312,8 @@ const synthesizeOne = (
   // counts.
   const gatewayAvailable = alias.targets
     .map(target => ({ target, real: gatewayById.get(target.target_model_id) }))
-    .filter((entry): entry is { target: AliasTarget; real: InternalModel } => entry.real !== undefined && entry.real.kind === alias.kind);
+    .filter((entry): entry is { target: AliasTarget; real: InternalModel } =>
+      entry.real !== undefined && modelMatchesAliasKind(entry.real, alias.kind));
   if (gatewayAvailable.length === 0) return null;
 
   // Caller-scope visibility: the alias appears only if at least one
@@ -316,7 +334,7 @@ const synthesizeOne = (
   // caller sees the same numbers for the same alias, so a non-admin
   // restricted to a subset of upstreams never sees a more permissive
   // limit than the admin who knows the alias's true safe-lower-bound.
-  const computed = computeAutomaticMetadata(gatewayAvailable);
+  const computed = computeAutomaticMetadata(gatewayAvailable, alias.kind);
   const { limits, chat } = alias.announcedMetadata !== null
     ? mergeWithOverride(computed, alias.announcedMetadata)
     : computed;

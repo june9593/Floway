@@ -1,7 +1,7 @@
 import type { TextValue } from '../common/lazy-text.ts';
-import type { WithOpaqueBlobAffinity } from '../common/opaque-blob-affinity.ts';
 
-// Developer REST wire types; SDK-only and Vertex-only configuration stay outside this contract.
+// Gemini Developer REST wire types plus shared Vertex AI GenerateContent extensions
+// (such as `labels`, `googleSearch.excludeDomains`, and `groundingChunks[].web.domain`).
 // https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta
 // https://github.com/googleapis/js-genai/blob/ca5690c0999f499f69bb69ea6187ef29d26ddfef/src/types.ts
 
@@ -17,17 +17,11 @@ export interface GeminiGenerateContentPayload<TText extends TextValue = string> 
   labels?: Record<string, string>;
   store?: boolean;
 }
-export interface GeminiGenerateContentPayloadEx<TText extends TextValue = string> extends Omit<GeminiGenerateContentPayload<TText>, 'contents'> {
-  contents: GeminiGenerateContentContentEx<TText>[];
-}
 export interface GeminiCountTokensPayload<TText extends TextValue = string> {
   contents?: GeminiGenerateContentContent<TText>[];
   generateContentRequest?: GeminiGenerateContentPayload<TText> & { model: string };
 }
 export interface GeminiGenerateContentContent<TText extends TextValue = string> { role?: 'user' | 'model' | (string & {}); parts?: GeminiGenerateContentPart<TText>[] }
-export interface GeminiGenerateContentContentEx<TText extends TextValue = string> extends Omit<GeminiGenerateContentContent<TText>, 'parts'> {
-  parts?: GeminiGenerateContentPartEx<TText>[];
-}
 export interface GeminiGenerateContentPartMetadata {
   thought?: boolean;
   thoughtSignature?: string;
@@ -40,7 +34,7 @@ export interface GeminiGenerateContentPartMetadata {
 }
 export interface GeminiGenerateContentFunctionCall { name: string; args?: Record<string, unknown>; id?: string }
 export interface GeminiGenerateContentFunctionResponse<TText extends TextValue = string> { name: string; response: Record<string, unknown>; id?: string; parts?: GeminiGenerateContentFunctionResponsePart<TText>[]; willContinue?: boolean; scheduling?: string }
-export interface GeminiGenerateContentFunctionResponseBlob<TText extends TextValue = string> { mimeType: string; data: TText }
+export interface GeminiGenerateContentFunctionResponseBlob<TText extends TextValue = string> { mimeType: string; data: TText; displayName?: string }
 export interface GeminiGenerateContentFunctionResponsePart<TText extends TextValue = string> { inlineData: GeminiGenerateContentFunctionResponseBlob<TText> }
 export interface GeminiGenerateContentBlob<TText extends TextValue = string> { mimeType: string; data: TText; displayName?: string }
 export interface GeminiGenerateContentToolCall { toolType: string; id?: string; toolName?: string; args?: Record<string, unknown> }
@@ -62,7 +56,6 @@ export type GeminiGenerateContentPart<TText extends TextValue = string> = Gemini
   | { [Key in keyof GeminiGenerateContentPartData<TText>]-?: Required<Pick<GeminiGenerateContentPartData<TText>, Key>> & Partial<Record<Exclude<keyof GeminiGenerateContentPartData<TText>, Key>, never>> }[keyof GeminiGenerateContentPartData<TText>]
   | Partial<Record<keyof GeminiGenerateContentPartData<TText>, never>>
 );
-export type GeminiGenerateContentPartEx<TText extends TextValue = string> = GeminiGenerateContentPart<TText> & WithOpaqueBlobAffinity<'thoughtSignature'>;
 export interface GeminiGenerateContentSchema {
   type: string;
   format?: string; title?: string; description?: string; nullable?: boolean;
@@ -72,25 +65,27 @@ export interface GeminiGenerateContentSchema {
   minItems?: string; maxItems?: string; minLength?: string; maxLength?: string; minProperties?: string; maxProperties?: string;
 }
 export interface GeminiGenerateContentVoiceConfig { voice?: string; prebuiltVoiceConfig?: { voiceName?: string } }
+export interface GeminiGenerateContentImageOutputOptions { mimeType?: string; compressionQuality?: number }
+export interface GeminiGenerateContentImageConfig { aspectRatio?: string; imageSize?: string; background?: string; imageOutputOptions?: GeminiGenerateContentImageOutputOptions }
 export interface GeminiGenerateContentGenerationConfig {
   temperature?: number; topP?: number; topK?: number; maxOutputTokens?: number; stopSequences?: string[]; candidateCount?: number;
   presencePenalty?: number; frequencyPenalty?: number; seed?: number;
   responseMimeType?: string; responseSchema?: GeminiGenerateContentSchema; responseJsonSchema?: unknown;
   responseModalities?: string[]; responseLogprobs?: boolean; logprobs?: number; mediaResolution?: string;
   thinkingConfig?: GeminiGenerateContentThinkingConfig;
-  imageConfig?: { aspectRatio?: string; imageSize?: string };
+  imageConfig?: GeminiGenerateContentImageConfig;
   speechConfig?: { languageCode?: string; voiceConfig?: GeminiGenerateContentVoiceConfig; multiSpeakerVoiceConfig?: { speakerVoiceConfigs: { speaker: string; voiceConfig: GeminiGenerateContentVoiceConfig }[] } };
   enableAffectiveDialog?: boolean; enableEnhancedCivicAnswers?: boolean;
   translationConfig?: { targetLanguageCode: string; echoTargetLanguage?: boolean };
   audioTranscriptionConfig?: { languageCodes?: string[]; adaptationPhrases?: string[]; customVocabulary?: string[]; wordTimestamp?: boolean; diarization?: boolean; mode?: string; languageHints?: { languageCodes: string[] }; languageAuto?: Record<string, never> };
   responseFormat?: { text?: { mimeType?: string; schema?: unknown }; image?: { mimeType?: string; delivery?: string; aspectRatio?: string; imageSize?: string }; audio?: { mimeType?: string; sampleRate?: number; bitRate?: number; delivery?: string } };
 }
-export interface GeminiGenerateContentThinkingConfig { thinkingBudget?: number; thinkingLevel?: 'THINKING_LEVEL_UNSPECIFIED' | 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH' | (string & {}); includeThoughts?: boolean }
+export interface GeminiGenerateContentThinkingConfig { thinkingBudget?: number; thinkingLevel?: 'THINKING_LEVEL_UNSPECIFIED' | 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH' | 'EXTRA_HIGH' | 'MAX' | (string & {}); includeThoughts?: boolean }
 export interface GeminiGenerateContentFunctionCallingConfig { mode?: 'MODE_UNSPECIFIED' | 'AUTO' | 'NONE' | 'ANY' | 'VALIDATED' | (string & {}); allowedFunctionNames?: string[] }
 export interface GeminiGenerateContentToolConfig { functionCallingConfig?: GeminiGenerateContentFunctionCallingConfig; retrievalConfig?: { latLng?: { latitude?: number; longitude?: number }; languageCode?: string }; includeServerSideToolInvocations?: boolean }
 export interface GeminiGenerateContentToolGroup {
   functionDeclarations?: GeminiGenerateContentFunctionDeclaration[];
-  googleSearch?: { timeRangeFilter?: { startTime?: string; endTime?: string }; searchTypes?: { imageSearch?: Record<string, never>; webSearch?: Record<string, never> } };
+  googleSearch?: { timeRangeFilter?: { startTime?: string; endTime?: string }; searchTypes?: { imageSearch?: Record<string, never>; webSearch?: Record<string, never> }; excludeDomains?: string[] };
   googleSearchRetrieval?: { dynamicRetrievalConfig?: { mode?: string; dynamicThreshold?: number } };
   codeExecution?: Record<string, never>;
   computerUse?: { environment: string; excludedPredefinedFunctions?: string[]; disabledSafetyPolicies?: string[]; enablePromptInjectionDetection?: boolean };
@@ -105,7 +100,7 @@ export interface GeminiGenerateContentSafetyRating { category: string; probabili
 export interface GeminiGenerateContentCitationMetadata { citationSources?: { startIndex?: number; endIndex?: number; uri?: string; license?: string }[] }
 export interface GeminiGenerateContentLogprobCandidate { token?: string; tokenId?: number; logProbability?: number }
 export interface GeminiGenerateContentGroundingChunk {
-  web?: { uri?: string; title?: string };
+  web?: { uri?: string; title?: string; domain?: string };
   retrievedContext?: { uri?: string; title?: string; text?: string; fileSearchStore?: string; mediaId?: string; pageNumber?: number; customMetadata?: { key?: string; stringValue?: string; numericValue?: number; stringListValue?: { values?: string[] } }[] };
   maps?: { uri?: string; title?: string; text?: string; placeId?: string; placeAnswerSources?: { reviewSnippets?: { reviewId?: string; title?: string; googleMapsUri?: string }[] } };
   image?: { imageUri?: string; sourceUri?: string; domain?: string; title?: string };
@@ -169,4 +164,7 @@ export {
 } from './stream.ts';
 
 export { geminiGenerateContentPartKind, hasGeminiGenerateContentPartData, type GeminiGenerateContentPartKind } from './part.ts';
-export { billableUsageFromGeminiGenerateContentEvent, billableUsageFromGeminiGenerateContentUsage } from './usage.ts';
+export {
+  geminiGenerateContentWantsImageOutput,
+  hasGeminiGenerateContentInlineInputImages,
+} from './modality.ts';

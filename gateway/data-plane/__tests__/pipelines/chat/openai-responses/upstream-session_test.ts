@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { invokeHttpEntry, seedUpstreamModel } from './fixtures.ts';
 import { getCompiledDataPlane } from '../../../../src/pipelines/compiled.ts';
 import {
   createTestPipelineEnv,
@@ -9,18 +8,22 @@ import {
   makeTestUpstreamModel,
   withUpstreamHandlers,
 } from '../../common/test-fixtures.ts';
+import { invokeHttpEntry, seedUpstreamModel } from './fixtures.ts';
 import { resolveClientSettings } from '@floway-dev/gateway-contracts';
 import { SqlRepo } from '@floway-dev/gateway-repo';
 import { createSqliteTestDb } from '@floway-dev/gateway-repo/testing';
 import { createStream, ok, type Result } from '@floway-dev/pipeline';
 import {
+  type AnthropicMessagesPayload,
+  type AnthropicMessagesStreamEventEx,
   createAnthropicMessagesUsage,
   toAnthropicMessagesUsageDeltaEx,
-  type AnthropicMessagesPayloadEx,
-  type AnthropicMessagesStreamEventEx,
 } from '@floway-dev/protocols/anthropic-messages';
 import { encodeBase64, isLazyText, type TextValue } from '@floway-dev/protocols/common';
-import type { GeminiGenerateContentPayloadEx, GeminiGenerateContentStreamEvent } from '@floway-dev/protocols/gemini-generate-content';
+import type {
+  GeminiGenerateContentPayload,
+  GeminiGenerateContentStreamEvent,
+} from '@floway-dev/protocols/gemini-generate-content';
 import type { OpenAIChatCompletionsPayloadEx, OpenAIChatCompletionsStreamEventEx } from '@floway-dev/protocols/openai-chat-completions';
 import type { OpenAIResponsesOutputItemEx } from '@floway-dev/protocols/openai-responses';
 import { jsonResponse, MemoryFileStore, sseResponse, withMockedFetch } from '@floway-dev/test-utils';
@@ -162,7 +165,7 @@ describe('OpenAI Responses stateful egress end-to-end integration', () => {
     });
 
     // Separate deterministic run verifying identical prompt + identical upstream reply
-    // under two distinct serverSecrets produces distinct stored `v2:` prefix hashes.
+    // under two distinct serverSecrets produces distinct stored `v3:` prefix hashes.
     const sameReplyHashes: string[] = [];
     const envSecretA = createTestPipelineEnv({
       auth: { apiKey: makeTestApiKey({ id: 'key_sec_a', key: 'sk-sec-a', serverSecret: 'aa'.repeat(32) }) },
@@ -191,8 +194,8 @@ describe('OpenAI Responses stateful egress end-to-end integration', () => {
       expect(rB.response.status, rB.bodyText).toBe(200);
     });
     expect(sameReplyHashes).toHaveLength(2);
-    expect(sameReplyHashes[0]).toMatch(/^v2:[0-9a-f]{64}$/);
-    expect(sameReplyHashes[1]).toMatch(/^v2:[0-9a-f]{64}$/);
+    expect(sameReplyHashes[0]).toMatch(/^v3:[0-9a-f]{64}$/);
+    expect(sameReplyHashes[1]).toMatch(/^v3:[0-9a-f]{64}$/);
     expect(sameReplyHashes[0]).not.toBe(sameReplyHashes[1]);
   });
 
@@ -376,7 +379,7 @@ describe('OpenAI Responses stateful egress end-to-end integration', () => {
     });
   });
 
-  it('matches Mode 2 stateful prefix with 0 FileStore reads on lazy v2 items and streams byte-identically on mismatch fallback', async () => {
+  it('matches Mode 2 stateful prefix with 0 FileStore reads on lazy v3 items and streams byte-identically on mismatch fallback', async () => {
     const db = await createSqliteTestDb();
     const files = new MemoryFileStore();
     const repo = new SqlRepo(db, files);
@@ -426,7 +429,7 @@ describe('OpenAI Responses stateful egress end-to-end integration', () => {
         ...(prev !== undefined ? { previousResponseId: prev } : {}),
       });
     }, async () => {
-      // Turn 1: large image + large UTF-8 text stored via responses_items v2 blobs & chained upstream.
+      // Turn 1: large image + large UTF-8 text stored via responses_items v3 blobs & chained upstream.
       const t1 = await invokeHttpEntry(getCompiledDataPlane().httpRoutes.openaiResponses, makeEnv(), {
         body: {
           model: 'gpt-test',
@@ -549,8 +552,8 @@ describe('OpenAI Responses stateful egress end-to-end integration', () => {
     for (let i = 0; i < imageBytes.length; i++) imageBytes[i] = (i * 17 + 9) & 0xff;
     const largeImageUrl = `data:image/png;base64,${encodeBase64(imageBytes)}`;
 
-    const seenAnthropic: AnthropicMessagesPayloadEx<TextValue>[] = [];
-    const seenGemini: GeminiGenerateContentPayloadEx<TextValue>[] = [];
+    const seenAnthropic: AnthropicMessagesPayload<TextValue>[] = [];
+    const seenGemini: GeminiGenerateContentPayload<TextValue>[] = [];
     const seenChat: OpenAIChatCompletionsPayloadEx<TextValue>[] = [];
     const getSpy = vi.spyOn(files, 'get');
 

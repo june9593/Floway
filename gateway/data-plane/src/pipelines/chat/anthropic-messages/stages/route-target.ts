@@ -1,8 +1,8 @@
-import type { GatewayServices } from '../../../common/index.ts';
 import {
-  chatTranslatedResponseEdge,
-  executePairwiseTranslation,
-} from '../../common/index.ts';
+  translatedResponseEdge,
+  type GatewayServices,
+} from '../../../common/index.ts';
+import { executePairwiseTranslation } from '../../common/index.ts';
 import { anthropicMessagesInputError } from '../lib/errors.ts';
 import { anthropicMessagesGenerateTargetPicker } from '../lib/shape.ts';
 import {
@@ -10,9 +10,9 @@ import {
   required,
   service,
 } from '@floway-dev/pipeline';
-import type { AnthropicMessagesPayloadEx } from '@floway-dev/protocols/anthropic-messages';
+import type { AnthropicMessagesPayload } from '@floway-dev/protocols/anthropic-messages';
 import type { TextValue } from '@floway-dev/protocols/common';
-import type { GeminiGenerateContentPayloadEx } from '@floway-dev/protocols/gemini-generate-content';
+import type { GeminiGenerateContentPayload } from '@floway-dev/protocols/gemini-generate-content';
 import type { OpenAIChatCompletionsPayloadEx } from '@floway-dev/protocols/openai-chat-completions';
 import type { CanonicalOpenAIResponsesPayload } from '@floway-dev/protocols/openai-responses';
 import {
@@ -31,7 +31,7 @@ export const routeAnthropicMessagesTargetStage = defineBranch({
   services: service<GatewayServices>(),
   request: {
     model: required<UpstreamModel>(),
-    payload: required<AnthropicMessagesPayloadEx<TextValue>>(),
+    payload: required<AnthropicMessagesPayload<TextValue>>(),
   },
   shortCircuit: {
     response: required<ProtocolOperationResult<'anthropicMessages'>>(),
@@ -45,7 +45,7 @@ export const routeAnthropicMessagesTargetStage = defineBranch({
           action: required<OpenAIResponsesAction>(),
         },
       },
-      response: chatTranslatedResponseEdge<'anthropicMessages', 'openaiResponses'>(),
+      response: translatedResponseEdge<'anthropicMessages', 'openaiResponses'>(),
     },
     openaiChatCompletions: {
       request: {
@@ -53,15 +53,15 @@ export const routeAnthropicMessagesTargetStage = defineBranch({
           payload: required<OpenAIChatCompletionsPayloadEx<TextValue>>(),
         },
       },
-      response: chatTranslatedResponseEdge<'anthropicMessages', 'openaiChatCompletions'>(),
+      response: translatedResponseEdge<'anthropicMessages', 'openaiChatCompletions'>(),
     },
     geminiGenerateContent: {
       request: {
         provides: {
-          payload: required<GeminiGenerateContentPayloadEx<TextValue>>(),
+          payload: required<GeminiGenerateContentPayload<TextValue>>(),
         },
       },
-      response: chatTranslatedResponseEdge<'anthropicMessages', 'geminiGenerateContent'>(),
+      response: translatedResponseEdge<'anthropicMessages', 'geminiGenerateContent'>(),
     },
   },
   execute: async (req, scope) => {

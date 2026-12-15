@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 
-import { runWebSearchAndRecordUsage } from '../src/search.ts';
+import { runWebImageSearchAndRecordUsage, runWebSearchAndRecordUsage } from '../src/search.ts';
 import type { WebSearchBackend } from '../src/types.ts';
 import { currentHour } from '@floway-dev/gateway-contracts';
 import { initRepo } from '@floway-dev/gateway-repo';
@@ -9,6 +9,7 @@ import { assertEquals } from '@floway-dev/test-utils';
 
 const stubUpstream = (search: WebSearchBackend['search']): WebSearchBackend => ({
   search,
+  searchImages: () => Promise.reject(new Error('searchImages should not be called from search test')),
   fetchPage: () => Promise.reject(new Error('fetchPage should not be called from search test')),
 });
 
@@ -52,6 +53,23 @@ test('rejects an exhausted scoped API key before calling or recording the backen
     }),
   });
   assertEquals(calls, 0);
+  assertEquals(result.type, 'error');
+  if (result.type === 'error') assertEquals(result.errorCode, 'too_many_requests');
+  assertEquals((await repo.webSearchUsage.listAll()).map(row => row.requests), [100]);
+});
+
+test('image search shares the API key cap with text search without calling or recording the backend', async () => {
+  const repo = new InMemoryRepo();
+  await repo.webSearchUsage.set({
+    backend: 'tavily', keyId: 'key_limited', action: 'search', hour: currentHour(), requests: 100,
+  });
+  const result = await runWebImageSearchAndRecordUsage({
+    repo,
+    backendName: 'microsoft-web-iq',
+    keyId: 'key_limited',
+    request: { query: 'example images' },
+    backend: stubUpstream(() => Promise.reject(new Error('unexpected search'))),
+  });
   assertEquals(result.type, 'error');
   if (result.type === 'error') assertEquals(result.errorCode, 'too_many_requests');
   assertEquals((await repo.webSearchUsage.listAll()).map(row => row.requests), [100]);

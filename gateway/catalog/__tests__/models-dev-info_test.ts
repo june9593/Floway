@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { toModelsDevInfo } from '../src/models-dev-info.ts';
-import type { PublicModel } from '@floway-dev/protocols/common';
+import type { PublicModel } from '@floway-dev/gateway-contracts';
 
 const model = (overrides: Partial<PublicModel> = {}): PublicModel => ({
   id: 'model',

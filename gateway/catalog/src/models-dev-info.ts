@@ -1,9 +1,10 @@
-import type { ChatModelInfo, ModelsDevModel, ModelsDevReasoningOption, PublicModel, PublicModelInfo, PublicModelLimits } from '@floway-dev/protocols/common';
+import type { ModelsDevModel, ModelsDevReasoningOption, PublicModel, PublicModelInfo } from '@floway-dev/gateway-contracts';
+import type { ChatModelInfo, ModelLimits } from '@floway-dev/upstream-shared';
 
 // cc-switch prefers this envelope over its own model-id lookup.
 // https://github.com/farion1231/cc-switch/blob/bb6c66b1df6c885edbe4343ac43ce81c561c8a29/src-tauri/src/services/model_fetch.rs#L40-L69
 // https://github.com/farion1231/cc-switch/blob/bb6c66b1df6c885edbe4343ac43ce81c561c8a29/src/lib/modelMetadata.ts#L333-L403
-const modelsDevLimit = (limits: PublicModelLimits): ModelsDevModel['limit'] | undefined => {
+const modelsDevLimit = (limits: ModelLimits): ModelsDevModel['limit'] | undefined => {
   const limit = {
     ...(limits.max_context_window_tokens === undefined ? {} : { context: limits.max_context_window_tokens }),
     ...(limits.max_prompt_tokens === undefined ? {} : { input: limits.max_prompt_tokens }),

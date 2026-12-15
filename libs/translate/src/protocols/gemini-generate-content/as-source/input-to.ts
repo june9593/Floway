@@ -1,6 +1,3 @@
-import { partitionGeminiGenerateContentTurns, type GeminiGenerateContentConversationTurn as GeminiGenerateContentTurn } from './conversation-turns.ts';
-import type { GeminiGenerateContentSourceAssistantTurn } from './round-trip.ts';
-import { geminiFunctionParameters, geminiResponseSchema } from './schema.ts';
 import type { SourceReading, SourceTurnSlot } from '../../../composition/reading.ts';
 import type {
   IRInputAssistantContentPart,
@@ -19,12 +16,22 @@ import type {
 import { TranslateInputException } from '../../../shared/input-error.ts';
 import { generateContentServiceTierToIR } from '../service-tier.ts';
 import {
+  isGeminiFunctionResponseContent,
+  partitionGeminiGenerateContentTurns,
+  type GeminiGenerateContentConversationTurn as GeminiGenerateContentTurn,
+} from './conversation-turns.ts';
+import type { GeminiGenerateContentSourceAssistantTurn } from './round-trip.ts';
+import { geminiFunctionParameters, geminiResponseSchema } from './schema.ts';
+import {
   concatTextValues,
   isTextValue,
   isTextValueNonEmpty,
   type TextValue,
 } from '@floway-dev/protocols/common';
-import { geminiGenerateContentPartKind } from '@floway-dev/protocols/gemini-generate-content';
+import {
+  geminiGenerateContentPartKind,
+  geminiGenerateContentWantsImageOutput,
+} from '@floway-dev/protocols/gemini-generate-content';
 import type { GeminiGenerateContentThinkingConfig, GeminiGenerateContentContent, GeminiGenerateContentPart, GeminiGenerateContentPayload } from '@floway-dev/protocols/gemini-generate-content';
 
 // Translate Google's named thinking levels to target effort names; the default
@@ -36,7 +43,10 @@ const geminiGenerateContentReasoningEffortToIR = (thinkingConfig?: GeminiGenerat
   case 'LOW': return 'low';
   case 'MEDIUM': return 'medium';
   case 'HIGH': return 'high';
-  case 'XHIGH': return 'xhigh';
+  case 'XHIGH':
+  case 'EXTRA_HIGH':
+    return 'xhigh';
+  case 'MAX': return 'max';
   case 'MINIMAL': return 'minimal';
   case 'THINKING_LEVEL_UNSPECIFIED': return undefined;
   default: return level;
@@ -174,7 +184,10 @@ const turnToIRTurns = (
   : [{
       kind: 'client',
       items: turn.items.flatMap(content => {
-        if (content.role !== 'user' && content.role != null) {
+        const isAllowedRole = content.role === 'user'
+          || content.role == null
+          || ((content.role === 'model' || content.role === 'function') && isGeminiFunctionResponseContent(content));
+        if (!isAllowedRole) {
           throw new TranslateInputException(`"${(content as { role: string }).role}" is not a supported content role.`);
         }
         return (content.parts?.length ?? 0) === 0
@@ -191,7 +204,13 @@ const geminiGenerateContentSystemToIR = (content: GeminiGenerateContentContent<T
 // GenerateContent's allowedFunctionNames becomes an IR allowed_tools choice while retaining all declarations.
 // https://github.com/googleapis/googleapis/blob/bc7e3baa28fbb223fa93782e130260fab8205bfc/google/ai/generativelanguage/v1beta/content.proto
 const toolsToIR = (payload: GeminiGenerateContentPayload<TextValue>): Pick<IRInputRequestHeader, 'tools' | 'tool_choice'> => {
-  const declarations = payload.tools?.flatMap(group => group.functionDeclarations ?? []) ?? [];
+  const declarations = (payload.tools ?? []).flatMap(group => {
+    for (const [key, value] of Object.entries(group)) {
+      if (value === undefined || key === 'functionDeclarations') continue;
+      throw new TranslateInputException(`Cannot translate Gemini GenerateContent tool '${key}'.`);
+    }
+    return group.functionDeclarations ?? [];
+  });
   const config = payload.toolConfig?.functionCallingConfig;
   const allowedNames = config?.allowedFunctionNames ?? undefined;
   const restrictable = config?.mode === 'ANY' || config?.mode === 'VALIDATED';
@@ -264,6 +283,9 @@ export const readGeminiGenerateContentRequest = (payload: GeminiGenerateContentP
 
 const geminiGenerateContentSettingsToIR = (payload: GeminiGenerateContentPayload<TextValue>): IRInputSettings => {
   const config = payload.generationConfig ?? undefined;
+  if (geminiGenerateContentWantsImageOutput(payload)) {
+    throw new TranslateInputException("Cannot translate Gemini GenerateContent responseModalities requiring 'IMAGE' to a chat target.");
+  }
   const thinkingConfig = config?.thinkingConfig ?? undefined;
   const budget = thinkingConfig?.thinkingBudget ?? undefined;
   // A level is what the caller stated, including an empty one: it is an open

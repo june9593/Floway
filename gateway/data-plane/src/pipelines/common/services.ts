@@ -6,7 +6,6 @@ import {
 import type { DumpAccumulator } from '@floway-dev/gateway-dump';
 import {
   createOpenAIResponsesContentHasher,
-  createUpstreamRuntimeRepo,
   type ApiKey,
   type OpenAIResponsesContentHasher,
   type Repo,
@@ -17,13 +16,14 @@ import type { AuthFailure, GatewayRuntimeBindings } from '@floway-dev/gateway-ru
 import { createLocalWebSearchService, type LocalWebSearchService } from '@floway-dev/gateway-web-search';
 import type { Fetcher } from '@floway-dev/http';
 import type { ExternalResourceFetcher, FileStore, ImageProcessor } from '@floway-dev/platform';
-import type { IncrementalJsonHasher } from '@floway-dev/protocols/common';
-import type {
-  HttpCapture,
-  UpstreamHttpService,
-  UpstreamResponsesSessionStore,
-  UpstreamServices,
-  UpstreamSnapshot,
+import type { IncrementalByteHasher } from '@floway-dev/protocols/openai-responses';
+import {
+  createUpstreamRuntimeRepo,
+  type HttpCapture,
+  type UpstreamHttpService,
+  type UpstreamResponsesSessionStore,
+  type UpstreamServices,
+  type UpstreamSnapshot,
 } from '@floway-dev/upstream';
 
 // Per-auth content hasher cache so a parent request and its `subRequestServices()`
@@ -43,7 +43,7 @@ export const responsesContentHasherFor = (auth: GatewayAuth): OpenAIResponsesCon
 const createScopedResponsesSessionStore = (
   backend: UpstreamResponsesStateBackend,
   apiKeyId: string,
-  getPrefixHasher: () => IncrementalJsonHasher,
+  getPrefixHasher: () => IncrementalByteHasher,
 ): UpstreamResponsesSessionStore => ({
   get prefixHasher() {
     return getPrefixHasher();
@@ -148,7 +148,7 @@ export const createGatewayServices = (options: {
     responsesSession: createScopedResponsesSessionStore(
       bindings.repo.upstreamResponsesState,
       auth.apiKey.id,
-      () => responsesContentHasherFor(auth).incrementalJsonHasher,
+      () => responsesContentHasherFor(auth).incrementalHasher,
     ),
     gatewayRepo: bindings.repo,
     fileStore: bindings.fileStore,

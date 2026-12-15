@@ -7,20 +7,31 @@
 // (`{"object":"list","data":[...]}`) we serve at `/v1/models`.
 //
 // Pipeline: codex publishes a versioned catalog per release (see catalog.ts);
-// for each chat-kind model the registry lists as addressable, we call
-// `synthesizeCatalogEntry(model, base?)` with the segment-matched client
-// catalog entry as `base` (or `undefined` when no catalog entry matches). The
-// synthesizer builds the codex-shaped entry from that base, the registry-owned
-// overlays it announces, and capabilities proven by the exact client catalog
-// (see synthesize.ts for the exact field precedence rules).
+// for each listed chat-kind addressable model, we call `synthesizeCatalogEntry`
+// with the segment-matched client catalog entry as `base` (then a compatible
+// bundled entry, then synthesized instructions on miss), service-tier display
+// metadata indexed across the client catalog, Floway's catalog/upstream model
+// metadata, and resolved client capabilities (see synthesize.ts).
 
-import { resolveCodexCatalog, type CatalogModel, type CodexCatalog, type CodexCatalogCapabilities, type CodexServiceTier } from './catalog.ts';
+import { bundledModelBySlug, resolveCodexCatalog, type CatalogModel, type CodexCatalog, type CodexCatalogCapabilities, type CodexServiceTier } from './catalog.ts';
 import { synthesizeCatalogEntry } from './synthesize.ts';
-import { type AddressableIdEntry, loadModelListingCatalog, type ModelListingRepo } from '@floway-dev/gateway-catalog';
-import { mergeAliasesIntoModels } from '@floway-dev/gateway-catalog';
+import {
+  loadModelListingCatalog,
+  mergeAliasesIntoModels,
+  type AddressableIdEntry,
+  type ModelListingRepo,
+} from '@floway-dev/gateway-catalog';
 import { selectCodexAutoApprovalModel } from '@floway-dev/gateway-contracts';
 import type { User } from '@floway-dev/gateway-repo';
-import { upstreamRegistry, type CodexModelMetadata } from '@floway-dev/upstream';
+
+// The live catalog can differ from the client snapshot. A matching slug
+// alone cannot establish that a route accepts Persistent's disabled effort.
+// https://github.com/openai/codex/blob/rust-v0.177.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37
+const supportsDisabledReasoning = (data: unknown): boolean | undefined => {
+  if (typeof data !== 'object' || data === null || !('supportsDisabledReasoning' in data)) return undefined;
+  if (typeof data.supportsDisabledReasoning !== 'boolean') throw new TypeError('Invalid supportsDisabledReasoning flag');
+  return data.supportsDisabledReasoning;
+};
 
 // Pure transformation: client catalog + addressable entries →
 // codex-shaped catalog (drops unlisted alternates and non-chat kinds).
@@ -52,7 +63,7 @@ export const assembleCodexCatalog = (
   const matchCatalog = (publicId: string): CatalogModel | undefined => {
     const segments = publicId.toLowerCase().split(/[/:]/);
     for (let i = segments.length - 1; i >= 0; i--) {
-      const hit = catalogBySlug.get(segments[i]);
+      const hit = catalogBySlug.get(segments[i]) ?? bundledModelBySlug.get(segments[i]);
       if (hit !== undefined) return hit;
     }
     return undefined;
@@ -65,43 +76,28 @@ export const assembleCodexCatalog = (
     // request time but never surface as their own picker row.
     if (entry.unlisted !== undefined) continue;
     if (entry.model.kind !== 'chat') continue;
-    if (entry.model.aliasedFrom !== undefined) {
-      const model = synthesizeCatalogEntry(entry.model, matchCatalog(entry.model.id), capabilities, catalogTierById);
-      if ((model.input_modalities?.length ?? 0) > 0) models.push(model);
-      continue;
-    }
-    const chatContributions: typeof entry.contributions[number][] = [];
-    const candidates: Array<{
-      upstreamModel: typeof entry.contributions[number]['model'];
-      metadata: CodexModelMetadata | undefined;
-    }> = [];
-    let hasCodexMetadataProvider = false;
-    for (const contribution of entry.contributions) {
-      if (contribution.model.kind !== 'chat') continue;
-      chatContributions.push(contribution);
-      const metadataReader = upstreamRegistry.get(contribution.upstream.kind).codexModelMetadata;
-      const candidateMeta = metadataReader?.(contribution.model);
-      if (metadataReader !== undefined) hasCodexMetadataProvider = true;
-      candidates.push({ upstreamModel: contribution.model, metadata: candidateMeta });
-    }
-    const chatUpstreamModels = chatContributions.map(contribution => contribution.model);
-    let metadata: CodexModelMetadata | undefined;
-    let serviceTiers: CodexServiceTier[] | undefined;
-    if (hasCodexMetadataProvider) {
-      // A subscription rate is not an entitlement. Only advertise tiers usable on every fallback.
-      const providerMeta = candidates.find(candidate => candidate.metadata !== undefined)?.metadata;
-      metadata = candidates[0]!.metadata;
-      serviceTiers = providerMeta === undefined ? undefined : (providerMeta.service_tiers ?? []).filter(tier => candidates.every(({ upstreamModel, metadata: candidateMeta }) => {
-        if (candidateMeta !== undefined) return candidateMeta.service_tiers?.some(other => other.id === tier.id);
-        return upstreamModel.endpoints.openaiResponses !== undefined && upstreamModel.pricing?.entries.some(rate => rate.selector?.serviceTier === tier.id);
+    const chatUpstreamModels = entry.contributions
+      .filter(contribution => contribution.model.kind === 'chat')
+      .map(({ upstream, model }) => ({
+        upstreamModelId: model.upstreamModelId,
+        endpoints: model.endpoints,
+        chat: model.chat,
+        supportsDisabledReasoning: upstream.kind === 'chatgpt' ? supportsDisabledReasoning(model.upstreamData) : undefined,
       }));
-    }
-    const model = synthesizeCatalogEntry(entry.model, matchCatalog(entry.model.id), capabilities, catalogTierById, {
-      metadata,
-      serviceTiers,
+    // A prefix or rename can hide the catalog slug. Only use an underlying
+    // model ID when every candidate points to the same model.
+    const underlying = chatUpstreamModels[0]?.upstreamModelId;
+    const base = matchCatalog(entry.model.id) ?? (underlying && chatUpstreamModels.every(model => model.upstreamModelId === underlying)
+      ? matchCatalog(underlying)
+      : undefined);
+    const model = synthesizeCatalogEntry(
+      entry.model,
+      base,
+      capabilities,
+      catalogTierById,
       chatUpstreamModels,
-    });
-    if (model.input_modalities?.length === 0) continue;
+    );
+    if (model.input_modalities.length === 0) continue;
     models.push(model);
   }
   // Codex reads the parent model's override before applying its own defaults.
@@ -129,16 +125,18 @@ export const loadCodexCatalog = async (
     aliases: listing.aliases,
     narrowTargets: true,
   });
-  const listedRealById = new Map(listing.callerAddressable
-    .filter(entry => entry.unlisted === undefined)
-    .map(entry => [entry.model.id, entry] as const));
+  const byId = new Map(listing.callerAddressable.map(entry => [entry.id, entry]));
   const addressable = merged.map((model): AddressableIdEntry => {
     if (model.aliasedFrom !== undefined) {
-      return { id: model.id, model, unlisted: undefined, upstreams: [], contributions: [] };
+      // Targets are already narrowed to this caller. Prefix-only targets can
+      // back an alias even though they have no picker row of their own.
+      const contributions = model.aliasedFrom.targets.flatMap(target => byId.get(target.target_model_id)?.contributions ?? []);
+      return { id: model.id, model, unlisted: undefined, upstreams: [], contributions };
     }
-    const entry = listedRealById.get(model.id);
-    if (entry === undefined) throw new Error(`Codex catalog model ${model.id} has no listed addressable entry`);
+    const entry = byId.get(model.id);
+    if (entry === undefined || entry.unlisted !== undefined) throw new Error(`Codex catalog model ${model.id} has no listed addressable entry`);
     return entry;
   });
-  return assembleCodexCatalog(resolution.catalog, addressable, resolution.capabilities, autoApprovalModels);
+  const { catalog, capabilities, clientVersion } = resolution;
+  return assembleCodexCatalog(catalog, addressable, clientVersion === undefined ? capabilities : { ...capabilities, clientVersion }, autoApprovalModels);
 };

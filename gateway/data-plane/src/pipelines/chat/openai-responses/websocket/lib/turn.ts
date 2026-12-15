@@ -1,15 +1,4 @@
 import {
-  errorPayloadFromOperationError,
-  normalizeErrorBody,
-  parseWebSocketCreateFrame,
-  serverErrorEnvelope,
-} from './protocol.ts';
-import {
-  deliverWebSocketTurnStream,
-  emitWsError,
-  type ActiveOpenAIResponsesTurnState,
-} from './stream.ts';
-import {
   GATEWAY_CORE_REQUEST,
   GATEWAY_CORE_RESPONSE,
   gatewaySpace,
@@ -21,7 +10,6 @@ import {
   type WebSocketSessionContext,
 } from '../../../../common/index.ts';
 import { getCompiledDataPlane } from '../../../../compiled.ts';
-import { chatTranslationSpace } from '../../../common/index.ts';
 import {
   openaiResponsesDispatchTail,
   openaiResponsesRoutingStages,
@@ -35,6 +23,17 @@ import {
   resolveSessionInput,
 } from '../../lib/session/turn.ts';
 import { answerOpenAIResponsesWebSocketWarmupStage } from '../stages/answer-websocket-warmup.ts';
+import {
+  errorPayloadFromOperationError,
+  normalizeErrorBody,
+  parseWebSocketCreateFrame,
+  serverErrorEnvelope,
+} from './protocol.ts';
+import {
+  deliverWebSocketTurnStream,
+  emitWsError,
+  type ActiveOpenAIResponsesTurnState,
+} from './stream.ts';
 import type { DumpAccumulator } from '@floway-dev/gateway-dump';
 import {
   compose,
@@ -50,7 +49,7 @@ import {
 
 export const openaiResponsesWebSocketTurnPipeline = compose({
   name: 'gateway:openai-responses-websocket:turn',
-  spaces: [gatewaySpace, protocolOpSpaces.openaiResponses, chatTranslationSpace],
+  spaces: [gatewaySpace, protocolOpSpaces.openaiResponses],
   request: { ...GATEWAY_CORE_REQUEST, action: required },
   response: GATEWAY_CORE_RESPONSE,
   stages: [

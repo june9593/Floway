@@ -1,4 +1,21 @@
 import {
+  applyTranslationDumpStage,
+  createResolveCandidatesStage,
+  GATEWAY_CORE_RESPONSE,
+  gatewaySpace,
+  runFailoverStage,
+} from '../../common/index.ts';
+import { anthropicMessagesTarget } from '../anthropic-messages/target.ts';
+import {
+  affinityCodecFor,
+  CHAT_OPENAI_RESPONSES_TARGET_REQUEST,
+  createProjectAffinityIngressStage,
+  createSerializeStreamItemsStage,
+  createUnwrapAffinityStage,
+} from '../common/index.ts';
+import { geminiGenerateContentTarget } from '../gemini-generate-content/target.ts';
+import { openaiChatCompletionsTarget } from '../openai-chat-completions/target.ts';
+import {
   projectOpenAIResponsesAffinityIngress,
   unwrapOpenAIResponsesAffinity,
 } from './lib/affinity.ts';
@@ -13,24 +30,6 @@ import { runOpenAIResponsesHostedToolsStage } from './stages/run-hosted-tools/in
 import { shimOpenAIResponsesCompactStage } from './stages/shim-compact.ts';
 import { stampOpenAIResponsesAffinityEgressStage } from './stages/stamp-affinity-egress.ts';
 import { openaiResponsesTarget } from './target.ts';
-import {
-  createResolveCandidatesStage,
-  GATEWAY_CORE_RESPONSE,
-  gatewaySpace,
-  runFailoverStage,
-} from '../../common/index.ts';
-import { anthropicMessagesTarget } from '../anthropic-messages/target.ts';
-import {
-  affinityCodecFor,
-  applyChatTranslationDumpStage,
-  CHAT_OPENAI_RESPONSES_TARGET_REQUEST,
-  chatTranslationSpace,
-  createProjectAffinityIngressStage,
-  createSerializeStreamItemsStage,
-  createUnwrapAffinityStage,
-} from '../common/index.ts';
-import { geminiGenerateContentTarget } from '../gemini-generate-content/target.ts';
-import { openaiChatCompletionsTarget } from '../openai-chat-completions/target.ts';
 import { compose, optional } from '@floway-dev/pipeline';
 import { protocolOpSpaces } from '@floway-dev/upstream';
 
@@ -46,10 +45,10 @@ export const openaiResponsesRoutingStages = (namePrefix?: string) => [
   }),
   createUnwrapAffinityStage('openaiResponses', {
     ...(namePrefix !== undefined ? { name: `${namePrefix}:unwrap-affinity` } : {}),
-    unwrap: (payload, scope) => unwrapOpenAIResponsesAffinity(payload, affinityCodecFor(scope.services)),
+    unwrap: (payload, scope) => unwrapOpenAIResponsesAffinity(payload, affinityCodecFor(scope.services.auth)),
     routingUnavailableError: openaiResponsesRoutingUnavailableError,
   }),
-  applyChatTranslationDumpStage,
+  applyTranslationDumpStage,
   runFailoverStage,
   createProjectAffinityIngressStage('openaiResponses', {
     ...(namePrefix !== undefined ? { name: `${namePrefix}:project-affinity-ingress` } : {}),
@@ -60,7 +59,7 @@ export const openaiResponsesRoutingStages = (namePrefix?: string) => [
 
 export const openaiResponsesDispatchTail = compose({
   name: 'gateway:openai-responses:dispatch',
-  spaces: [gatewaySpace, protocolOpSpaces.openaiResponses, chatTranslationSpace],
+  spaces: [gatewaySpace, protocolOpSpaces.openaiResponses],
   request: CHAT_OPENAI_RESPONSES_TARGET_REQUEST,
   response: { ...GATEWAY_CORE_RESPONSE, upstreamTranslation: optional },
   stages: [

@@ -1,4 +1,28 @@
 import {
+  applyTranslationDumpStage,
+  createInboundEarlyStreamStage,
+  createResolveCandidatesStage,
+  createStampResponseIdStage,
+  defineHttpRoute,
+  encodeHttpStage,
+  gatewaySpace,
+  INBOUND_HTTP_REQUEST,
+  INBOUND_HTTP_RESPONSE,
+  runFailoverStage,
+} from '../../common/index.ts';
+import {
+  operationErrorToOpenAIErrorEvent,
+  renderOpenAIHostError,
+} from '../../common/lib/openai-errors.ts';
+import { anthropicMessagesTarget } from '../anthropic-messages/target.ts';
+import {
+  affinityCodecFor,
+  createProjectAffinityIngressStage,
+  createUnwrapAffinityStage,
+} from '../common/index.ts';
+import { geminiGenerateContentTarget } from '../gemini-generate-content/target.ts';
+import { openaiResponsesTarget } from '../openai-responses/target.ts';
+import {
   projectOpenAIChatCompletionsAffinityIngress,
   unwrapOpenAIChatCompletionsAffinity,
 } from './lib/affinity.ts';
@@ -14,31 +38,9 @@ import { parseOpenAIChatCompletionsHttpStage } from './stages/parse-http.ts';
 import { routeOpenAIChatCompletionsTargetStage } from './stages/route-target.ts';
 import { stampOpenAIChatCompletionsAffinityEgressStage } from './stages/stamp-affinity-egress.ts';
 import { openaiChatCompletionsTarget } from './target.ts';
-import {
-  createInboundEarlyStreamStage,
-  createResolveCandidatesStage,
-  defineHttpRoute,
-  encodeHttpStage,
-  gatewaySpace,
-  INBOUND_HTTP_REQUEST,
-  INBOUND_HTTP_RESPONSE,
-  runFailoverStage,
-} from '../../common/index.ts';
-import {
-  operationErrorToOpenAIErrorEvent,
-  renderOpenAIHostError,
-} from '../../common/lib/openai-errors.ts';
-import { anthropicMessagesTarget } from '../anthropic-messages/target.ts';
-import {
-  affinityCodecFor,
-  applyChatTranslationDumpStage,
-  chatTranslationSpace,
-  createProjectAffinityIngressStage,
-  createUnwrapAffinityStage,
-} from '../common/index.ts';
-import { geminiGenerateContentTarget } from '../gemini-generate-content/target.ts';
-import { openaiResponsesTarget } from '../openai-responses/target.ts';
 import { compose, defineSpace } from '@floway-dev/pipeline';
+import { encodeHex } from '@floway-dev/protocols/common';
+import { isOpenAIChatCompletionsErrorEvent } from '@floway-dev/protocols/openai-chat-completions';
 import { protocolOpSpaces } from '@floway-dev/upstream';
 
 // Protocol-private request metadata for `stream_options.include_usage`.
@@ -50,7 +52,6 @@ export const openaiChatCompletionsRoute = defineHttpRoute(
     spaces: [
       gatewaySpace,
       protocolOpSpaces.openaiChatCompletions,
-      chatTranslationSpace,
       openaiStreamUsageSpace,
     ],
     request: INBOUND_HTTP_REQUEST,
@@ -63,6 +64,10 @@ export const openaiChatCompletionsRoute = defineHttpRoute(
         toErrorEvent: operationErrorToOpenAIErrorEvent,
       }),
       collectOpenAIChatCompletionsStreamStage,
+      createStampResponseIdStage('openaiChatCompletions', {
+        generateId: () => `chatcmpl-${encodeHex(crypto.getRandomValues(new Uint8Array(16)))}`,
+        stampEvent: (event, id) => (isOpenAIChatCompletionsErrorEvent(event) ? event : { ...event, id }),
+      }),
       createResolveCandidatesStage({
         kind: 'chat',
         supports: candidate => openaiChatCompletionsTargetPicker.canServe(candidate.model.endpoints),
@@ -70,10 +75,10 @@ export const openaiChatCompletionsRoute = defineHttpRoute(
         unsupportedModelError: openaiChatCompletionsUnsupportedModelError,
       }),
       createUnwrapAffinityStage('openaiChatCompletions', {
-        unwrap: (payload, scope) => unwrapOpenAIChatCompletionsAffinity(payload, affinityCodecFor(scope.services)),
+        unwrap: (payload, scope) => unwrapOpenAIChatCompletionsAffinity(payload, affinityCodecFor(scope.services.auth)),
         routingUnavailableError: openaiChatCompletionsRoutingUnavailableError,
       }),
-      applyChatTranslationDumpStage,
+      applyTranslationDumpStage,
       runFailoverStage,
       createProjectAffinityIngressStage('openaiChatCompletions', {
         project: projectOpenAIChatCompletionsAffinityIngress,

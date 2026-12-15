@@ -1,7 +1,9 @@
-import type { GatewayServices } from '../../../../common/index.ts';
+import {
+  translatedResponseEdge,
+  type GatewayServices,
+} from '../../../../common/index.ts';
 import {
   chatTargetPicker,
-  chatTranslatedResponseEdge,
   reshapeTranslatedCountTokens,
   sidecarCodecFactoryFor,
   SidecarDomain,
@@ -10,17 +12,17 @@ import {
   geminiGenerateContentInputError,
   geminiGenerateContentRpcErrorPayload,
 } from '../../lib/errors.ts';
-import { shapeGeminiTranslatedPayload } from '../../lib/shape.ts';
+import { rewriteGeminiGenerateContentHostedToolsPayload } from '../../stages/run-hosted-tools/index.ts';
 import {
   defineBranch,
   required,
   service,
 } from '@floway-dev/pipeline';
-import type { AnthropicMessagesPayloadEx } from '@floway-dev/protocols/anthropic-messages';
+import type { AnthropicMessagesPayload } from '@floway-dev/protocols/anthropic-messages';
 import type { TextValue } from '@floway-dev/protocols/common';
 import type {
   GeminiGenerateContentCountTokensResult,
-  GeminiGenerateContentPayloadEx,
+  GeminiGenerateContentPayload,
 } from '@floway-dev/protocols/gemini-generate-content';
 import { routeGeminiGenerateContentViaAnthropicMessages } from '@floway-dev/translate';
 import type {
@@ -38,7 +40,7 @@ export const routeGeminiGenerateContentCountTokensTargetStage = defineBranch({
   services: service<GatewayServices>(),
   request: {
     model: required<UpstreamModel>(),
-    payload: required<GeminiGenerateContentPayloadEx<TextValue>>(),
+    payload: required<GeminiGenerateContentPayload<TextValue>>(),
   },
   shortCircuit: {
     response: required<ProtocolOperationResult<'geminiGenerateContentCountTokens'>>(),
@@ -48,11 +50,11 @@ export const routeGeminiGenerateContentCountTokensTargetStage = defineBranch({
     anthropicMessages: {
       request: {
         provides: {
-          payload: required<AnthropicMessagesPayloadEx<TextValue>>(),
+          payload: required<AnthropicMessagesPayload<TextValue>>(),
           anthropicBeta: required<readonly string[]>(),
         },
       },
-      response: chatTranslatedResponseEdge<'geminiGenerateContentCountTokens', 'anthropicMessagesCountTokens'>(),
+      response: translatedResponseEdge<'geminiGenerateContentCountTokens', 'anthropicMessagesCountTokens'>(),
     },
   },
   execute: async (req, scope) => {
@@ -62,11 +64,15 @@ export const routeGeminiGenerateContentCountTokensTargetStage = defineBranch({
       return await scope.to.self(req);
     }
 
-    const cleaned = shapeGeminiTranslatedPayload(req.payload);
+    const rewritten = await rewriteGeminiGenerateContentHostedToolsPayload(req.payload, req.model, scope.services);
+    if (!rewritten.ok) {
+      return { response: rewritten };
+    }
+
     const trip = await routeGeminiGenerateContentViaAnthropicMessages(
-      cleaned,
+      rewritten.value,
       {
-        sidecarCodec: sidecarCodecFactoryFor(scope.services).codecFor(SidecarDomain.TranslatedAssistantTurn),
+        sidecarCodec: sidecarCodecFactoryFor(scope.services.auth).codecFor(SidecarDomain.TranslatedAssistantTurn),
         fallbackModel: req.model.id,
         ...(req.model.limits.max_output_tokens !== undefined
           ? { fallbackMaxOutputTokens: req.model.limits.max_output_tokens }
