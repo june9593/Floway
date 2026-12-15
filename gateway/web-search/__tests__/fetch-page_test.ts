@@ -68,6 +68,7 @@ test('rejects a scoped multi-URL batch that would exceed the hourly cap without 
     repo: scopedRepo,
     backend: {
       search: () => Promise.reject(new Error('unexpected search')),
+      searchImages: () => Promise.reject(new Error('unexpected image search')),
       fetchPage: () => {
         calls += 1;
         return Promise.resolve(okResult);
