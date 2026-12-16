@@ -4,6 +4,7 @@ import type { OpaqueBlobAffinity } from './opaque-blob-affinity.ts';
 import type { GatewayModelCandidate } from '@floway-dev/gateway-catalog';
 import type { AliasRules } from '@floway-dev/gateway-contracts';
 import { deriveServerSecretSubkey } from '@floway-dev/gateway-repo';
+import { decodeHex } from '@floway-dev/protocols/common';
 import {
   appendOpaqueTrailer,
   concatBytes,
@@ -173,8 +174,22 @@ const authenticatedCarrierData = (domain: string, original: Uint8Array): Uint8Ar
   return concatBytes(uint16be(domainBytes.length), domainBytes, original);
 };
 
+// Read-only compatibility for client-carried history issued before #890.
+// https://github.com/Menci/Floway/blob/7eea071ee422fc15ad1f61b5176f956b0233c2ca/gateway/data-plane/src/pipelines/chat/common/lib/affinity.ts
+const deriveLegacyAffinityReadKey = async (serverSecret: string): Promise<CryptoKey> => {
+  const root = await crypto.subtle.importKey('raw', Uint8Array.from(decodeHex(serverSecret)), 'HKDF', false, ['deriveKey']);
+  return await crypto.subtle.deriveKey({
+    name: 'HKDF',
+    hash: 'SHA-256',
+    salt: textEncoder.encode('Floway server secret v1'),
+    info: textEncoder.encode('client-carried affinity v1'),
+  }, root, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+};
+
 export class AffinityCodec {
   readonly #key: Promise<CryptoKey>;
+  readonly #serverSecret: string;
+  #legacyKey: Promise<CryptoKey> | undefined;
 
   constructor(serverSecret: string) {
     this.#key = crypto.subtle.importKey(
@@ -184,6 +199,7 @@ export class AffinityCodec {
       false,
       ['encrypt', 'decrypt'],
     );
+    this.#serverSecret = serverSecret;
   }
 
   async wrap(
@@ -230,11 +246,15 @@ export class AffinityCodec {
     const additionalData = ownedBuffer(authenticatedCarrierData(domain, original));
     let data: AffinityData;
     try {
-      const plaintext = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: ownedBuffer(iv), additionalData },
-        key,
-        ownedBuffer(ciphertext),
-      );
+      const parameters = { name: 'AES-GCM', iv: ownedBuffer(iv), additionalData };
+      let plaintext: ArrayBuffer;
+      try {
+        plaintext = await crypto.subtle.decrypt(parameters, key, ownedBuffer(ciphertext));
+      } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== 'OperationError') throw error;
+        this.#legacyKey ??= deriveLegacyAffinityReadKey(this.#serverSecret);
+        plaintext = await crypto.subtle.decrypt(parameters, await this.#legacyKey, ownedBuffer(ciphertext));
+      }
       const parsed = parseAffinityData(JSON.parse(fatalTextDecoder.decode(plaintext)) as unknown);
       if (parsed === null) return { kind: 'foreign', value };
       data = parsed;

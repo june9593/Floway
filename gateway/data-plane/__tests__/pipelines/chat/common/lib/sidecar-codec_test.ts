@@ -43,6 +43,21 @@ const sign = async (data: Uint8Array): Promise<string> => {
   return encodeBase64(new Uint8Array([...signature, ...data]));
 };
 describe('signed CBOR sidecars', () => {
+  it('reads legacy signatures without accepting another key, domain or altered payload', async () => {
+    const payload = { source: 'legacy', value: new SidecarTaggedValue(65536, [1, 2]) };
+    const data = encodeCBORValue({ domain: SidecarDomain.TranslatedAssistantTurn, payload });
+    const legacyKey = await crypto.subtle.importKey('raw', textEncoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const signature = new Uint8Array(await crypto.subtle.sign('HMAC', legacyKey, Uint8Array.from(data)));
+    const bytes = new Uint8Array([...signature, ...data]);
+    const encoded = encodeBase64(bytes);
+    const codec = factory.codecFor(SidecarDomain.TranslatedAssistantTurn);
+    expect(await codec.decode(encoded)).toEqual(payload);
+    expect(await factory.codecFor(SidecarDomain.OpenAIResponsesHostedToolCall).decode(encoded)).toBeUndefined();
+    expect(await createSidecarCodecFactory(otherSecret).codecFor(SidecarDomain.TranslatedAssistantTurn).decode(encoded)).toBeUndefined();
+    bytes[bytes.length - 1] ^= 1;
+    expect(await codec.decode(encodeBase64(bytes))).toBeUndefined();
+  });
+
   it('matches an independent CBOR, WebCrypto HKDF-SHA256 subkey, and HMAC-SHA256 wire vector', async () => {
     const payload = new Uint8Array([1, 2, 3]);
     const data = new Uint8Array([

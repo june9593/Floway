@@ -127,7 +127,13 @@ describe('chat/common domain libraries', () => {
       decodeOpaqueValue('sig-opaque'),
       concatBytes(iv, legacyCipher),
     );
-    expect(await codec.unwrap(legacyWrapped, 'anthropic:thinking')).toEqual({ kind: 'foreign', value: legacyWrapped });
+    expect(await codec.unwrap(legacyWrapped, 'anthropic:thinking')).toEqual(unwrapped);
+    expect(await codec.unwrap(legacyWrapped, 'different:domain')).toEqual({ kind: 'foreign', value: legacyWrapped });
+    expect(await new AffinityCodec('22'.repeat(32)).unwrap(legacyWrapped, 'anthropic:thinking')).toEqual({ kind: 'foreign', value: legacyWrapped });
+    const tampered = Uint8Array.from(legacyCipher);
+    tampered[tampered.length - 1] ^= 1;
+    const tamperedWrapped = appendOpaqueTrailer(decodeOpaqueValue('sig-opaque'), concatBytes(iv, tampered));
+    expect(await codec.unwrap(tamperedWrapped, 'anthropic:thinking')).toEqual({ kind: 'foreign', value: tamperedWrapped });
     expect(() => new AffinityCodec('not-a-valid-secret')).toThrow(TypeError);
 
     const analysis = defineAffinityAnalysis([identity], candidate =>

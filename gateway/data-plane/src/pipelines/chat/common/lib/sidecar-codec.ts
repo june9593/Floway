@@ -90,6 +90,7 @@ export const createSidecarCodecFactory = (serverSecret: string): SidecarCodecFac
     false,
     ['sign', 'verify'],
   );
+  let legacyKey: Promise<CryptoKey> | undefined;
   const decodeCache = new Map<string, Promise<AuthenticatedSidecar | undefined>>();
   const decodeEnvelope = async (encoded: string): Promise<AuthenticatedSidecar | undefined> => {
     let buffer: Uint8Array;
@@ -100,7 +101,12 @@ export const createSidecarCodecFactory = (serverSecret: string): SidecarCodecFac
     }
     const signature = buffer.subarray(0, SIGNATURE_LENGTH);
     const data = buffer.subarray(SIGNATURE_LENGTH);
-    if (!await crypto.subtle.verify('HMAC', await cryptoKey, Uint8Array.from(signature), Uint8Array.from(data))) return undefined;
+    if (!await crypto.subtle.verify('HMAC', await cryptoKey, Uint8Array.from(signature), Uint8Array.from(data))) {
+      // Old signatures remain readable; encode always uses the new subkey.
+      // https://github.com/Menci/Floway/blob/7eea071ee422fc15ad1f61b5176f956b0233c2ca/gateway/data-plane/src/pipelines/chat/common/lib/sidecar-codec.ts
+      legacyKey ??= crypto.subtle.importKey('raw', new TextEncoder().encode(serverSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+      if (!await crypto.subtle.verify('HMAC', await legacyKey, Uint8Array.from(signature), Uint8Array.from(data))) return undefined;
+    }
     const envelope: unknown = decodeCBOR(data);
     if (!isRecord(envelope)) throw new TypeError('Authenticated sidecar envelope is invalid');
     if (!hasValidDomain(envelope)) throw new TypeError('Authenticated sidecar domain is invalid');
