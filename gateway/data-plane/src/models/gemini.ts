@@ -1,8 +1,8 @@
 import { type InternalModel, loadModelListingCatalog, type ModelListingRepo, mergeAliasesIntoModels } from '@floway-dev/gateway-catalog';
 import type { User } from '@floway-dev/gateway-repo';
-import { type AuthedContext, effectiveUpstreamIdsFromContext, userFromContext, gatewayRuntimeBindingsFromContext } from '@floway-dev/gateway-runtime';
+import { type AuthedContext, effectiveUpstreamIdsFromContext, encodedJsonResponse, userFromContext, gatewayRuntimeBindingsFromContext } from '@floway-dev/gateway-runtime';
 import type { ModelPricing } from '@floway-dev/pricing';
-import { geminiGenerateContentStatusForHttpStatus } from '@floway-dev/protocols/gemini-generate-content';
+import { googleRpcStatusForHttpStatus } from '@floway-dev/protocols/common';
 import { hasImageEndpoint } from '@floway-dev/upstream-shared';
 
 type GeminiGenerationMethod = 'generateContent' | 'streamGenerateContent' | 'countTokens';
@@ -46,7 +46,7 @@ const toGeminiModel = (model: InternalModel): GeminiModel => {
 
 const geminiError = (status: number, message: string): Response =>
   Response.json(
-    { error: { code: status, message, status: geminiGenerateContentStatusForHttpStatus(status) } },
+    { error: { code: status, message, status: googleRpcStatusForHttpStatus(status) } },
     { status: status as 400 | 404 | 500 | 502 },
   );
 
@@ -81,7 +81,7 @@ const loadGeminiModels = async (
 // Gemini client; the route paths themselves carry no protocol meaning.
 export const serveGeminiModels = async (c: AuthedContext): Promise<Response> => {
   try {
-    return Response.json({ models: await loadGeminiModels(userFromContext(c), effectiveUpstreamIdsFromContext(c), gatewayRuntimeBindingsFromContext(c).repo) });
+    return await encodedJsonResponse(c.req.raw.headers, { models: await loadGeminiModels(userFromContext(c), effectiveUpstreamIdsFromContext(c), gatewayRuntimeBindingsFromContext(c).repo) });
   } catch (error) {
     return geminiModelLoadError(error);
   }
@@ -95,7 +95,7 @@ export const serveGeminiModelInfo = async (c: AuthedContext): Promise<Response> 
   try {
     const model = (await loadGeminiModels(userFromContext(c), effectiveUpstreamIdsFromContext(c), gatewayRuntimeBindingsFromContext(c).repo)).find(candidate => candidate.baseModelId === modelId || candidate.name === `models/${modelId}`);
     if (!model) return geminiError(404, `Model not found: ${modelId}`);
-    return Response.json(model);
+    return await encodedJsonResponse(c.req.raw.headers, model);
   } catch (error) {
     return geminiModelLoadError(error);
   }
